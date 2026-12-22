@@ -1,0 +1,7 @@
+package com.aiguidedpractice.backend.classroom.repo;
+
+import com.aiguidedpractice.backend.classroom.domain.Classroom;
+import org.springframework.data.mongodb.repository.MongoRepository;
+
+public interface ClassroomRepository extends MongoRepository<Classroom, String> {
+}

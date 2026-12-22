@@ -82,6 +82,23 @@ public class PeopleService {
         }
     }
 
+    public User requireTeacher(String id) {
+        return requireRole(id, Role.TEACHER);
+    }
+
+    public User requireStudent(String id) {
+        return requireRole(id, Role.STUDENT);
+    }
+
+    public java.util.List<User> studentsByIds(java.util.Collection<String> ids) {
+        return users.findAllById(ids).stream().filter(user -> user.role() == Role.STUDENT).toList();
+    }
+
+    private User requireRole(String id, Role role) {
+        if (id == null || id.isBlank()) throw new PeopleException("User ID is required");
+        return users.findById(id).filter(user -> user.role() == role)
+                .orElseThrow(() -> new PeopleException(role + " not found"));
+    }
     private static String id() {
         return UUID.randomUUID().toString();
     }
