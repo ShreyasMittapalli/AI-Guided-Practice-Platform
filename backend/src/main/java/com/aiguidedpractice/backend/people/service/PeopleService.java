@@ -41,6 +41,7 @@ public class PeopleService {
                 .orElseThrow(() -> new PeopleException("Teacher not found"));
         String username = required(request.username(), "Username").toLowerCase(Locale.ROOT);
         String name = required(request.fullName(), "Student name");
+        String temporaryPassword = required(request.temporaryPassword(), "Temporary password");
         if (users.findByUsername(username).isPresent()) {
             throw new PeopleException("Username already exists");
         }
@@ -53,7 +54,8 @@ public class PeopleService {
         }
         try {
             Instant now = Instant.now();
-            User student = users.insert(new User(id(), username, name, Role.STUDENT, teacher.id(), now));
+            User student = users.insert(new User(id(), username, name, Role.STUDENT,
+                    passwordEncoder.encode(temporaryPassword), true, teacher.id(), now));
             Set<String> linkedParents = new LinkedHashSet<>();
             for (var input : request.parents()) {
                 String phone = phone(input.phone());
@@ -85,7 +87,7 @@ public class PeopleService {
                     String passwordHash = input.password() == null || input.password().isBlank()
                             ? null : passwordEncoder.encode(input.password());
                     users.insert(new User(parentId, "parent." + parentId, required(input.fullName(), "Parent name"),
-                            Role.PARENT, passwordHash, teacher.id(), now));
+                            Role.PARENT, passwordHash, passwordHash != null, teacher.id(), now));
                     contacts.insert(new ParentContact(id(), parentId, phone, email));
                     ensureIdentity(parentId, IdentityKind.PHONE, phone, now);
                     if (email != null) ensureIdentity(parentId, IdentityKind.EMAIL, email, now);

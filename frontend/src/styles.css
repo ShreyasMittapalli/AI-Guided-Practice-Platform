@@ -150,6 +150,7 @@ label { font-size: 13px; font-weight: 700; color: #d8daf0; margin-bottom: 8px; }
 .notice, .help-copy { font-size: 13px; line-height: 1.5; color: #b6bbd5; }
 .notice { background: #29234b; border: 1px solid #493c79; border-radius: 10px; padding: 10px 12px; margin: 14px 0 0; color: #dfd5ff; }
 .notice.success { background: #17372f; border-color: #2c6b5a; color: #c9f5e6; }
+.notice.error { background: #3a1d2a; border-color: #7a3a55; color: #ffdbe5; }
 .help-area { margin-top: 22px; border-top: 1px solid #30344d; padding-top: 17px; }
 .help-button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: #b5aaff; font-size: 13px; font-weight: 650; padding: 0; }
 .help-copy { margin: 9px 0 0; }

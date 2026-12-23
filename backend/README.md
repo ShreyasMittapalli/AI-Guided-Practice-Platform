@@ -7,8 +7,11 @@ Run with `mvn spring-boot:run` and test with `mvn test`.
 
 ## Authentication configuration
 
-Teacher and parent phone/password login issues a 15-minute access JWT and a
-rotating refresh cookie. Local defaults are in
+Teacher and parent phone/password login and student username/password login
+issue a 15-minute access JWT and a rotating refresh cookie. New students and
+new parents created with a password, plus seeded accounts, must change their
+password on first sign-in via `POST /api/v1/auth/password` (available to all
+signed-in roles). Local defaults are in
 `src/main/resources/application.properties`.
 
 Override in real deployments:

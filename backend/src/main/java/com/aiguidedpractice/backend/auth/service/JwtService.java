@@ -29,6 +29,7 @@ public class JwtService {
                 .subject(user.id())
                 .claim("role", user.role().name())
                 .claim("username", user.username())
+                .claim("mustChangePassword", user.mustChangePassword())
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

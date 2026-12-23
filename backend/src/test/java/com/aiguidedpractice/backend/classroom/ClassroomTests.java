@@ -86,7 +86,7 @@ class ClassroomTests {
     }
 
     private CreateStudentRequest student(String username) {
-        return new CreateStudentRequest(username, "Student " + username,
+        return new CreateStudentRequest(username, "Student " + username, "TempPass123!",
                 List.of(new CreateStudentRequest.ParentInput("Parent", "+919800000000", null)));
     }
 
@@ -150,7 +150,7 @@ class ClassroomTests {
         var classroom = classroomRepo.findAll().get(0);
         mvc.perform(post("/api/v1/classrooms/{id}/students", classroom.id())
                         .header("Authorization", bearer).contentType(APPLICATION_JSON)
-                        .content("{\"username\":\"asha\",\"fullName\":\"Asha\",\"parents\":[{\"fullName\":\"Parent\",\"phone\":\"+919800000000\"}]}"))
+                        .content("{\"username\":\"asha\",\"fullName\":\"Asha\",\"temporaryPassword\":\"TempPass123!\",\"parents\":[{\"fullName\":\"Parent\",\"phone\":\"+919800000000\"}]}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("STUDENT"));
         mvc.perform(get("/api/v1/classrooms/{id}/students", classroom.id())

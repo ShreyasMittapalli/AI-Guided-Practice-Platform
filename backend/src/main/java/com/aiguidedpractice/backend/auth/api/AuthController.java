@@ -6,6 +6,8 @@ import com.aiguidedpractice.backend.auth.service.AuthService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -31,6 +33,20 @@ public class AuthController {
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie(tokens.refreshToken(), tokens.refreshTtl()).toString())
                 .body(tokens.response());
+    }
+
+    @PostMapping("/student/login")
+    public ResponseEntity<LoginResponse> studentLogin(@RequestBody StudentLoginRequest request) {
+        var tokens = auth.loginStudent(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie(tokens.refreshToken(), tokens.refreshTtl()).toString())
+                .body(tokens.response());
+    }
+
+    @PostMapping("/password")
+    public ResponseEntity<LoginResponse> changePassword(
+            @AuthenticationPrincipal Jwt jwt, @RequestBody ChangePasswordRequest request) {
+        return ResponseEntity.ok(auth.changePassword(jwt.getSubject(), request));
     }
 
     @PostMapping("/refresh")

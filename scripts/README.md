@@ -12,21 +12,24 @@ A conflicting record causes the transaction to roll back. No data is deleted.
 
 ## Authentication (local development)
 
-Teacher and parent password login is enabled for phone numbers already registered
-in MongoDB. Students, Google OAuth and phone OTP sign-in are not connected yet.
+Teacher and parent phone/password login and student username/password login are
+enabled for accounts already registered in MongoDB. Google OAuth and phone OTP
+sign-in are not connected yet.
 
-After the demo or bulk seed, backfill phone credentials with:
+After the demo or bulk seed, backfill credentials with:
 
 ```powershell
 .\scripts\seed-auth.ps1
 ```
 
-Every seeded teacher and parent gets the development password `Password123!`.
-Example demo teacher: phone `+12025550901` (Maya Patel) or `+12025550902`
-(Daniel Lee). Example demo parent: phone `+12025550101` (Anita Rao).
-Never use these development credentials in a real deployment.
+Every seeded teacher, parent and student gets the development password
+`Password123!`. Example demo teacher: phone `+12025550901` (Maya Patel) or
+`+12025550902` (Daniel Lee). Example demo parent: phone `+12025550101`
+(Anita Rao). Example demo student: username `demo.asha.rao`. Every seeded
+account starts with `mustChangePassword: true` and must choose a new password
+on first sign-in. Never use these development credentials in a real deployment.
 
-### Login endpoint
+### Teacher and parent login
 
 POST `/api/v1/auth/login`
 
@@ -34,14 +37,39 @@ POST `/api/v1/auth/login`
 {"phone":"+12025550901","password":"Password123!","role":"TEACHER"}
 ```
 
-Returns an access JWT (15 minutes) in the JSON body and sets the rotating refresh
-token in an HttpOnly cookie. `POST /api/v1/auth/refresh` rotates it;
-`POST /api/v1/auth/logout` revokes the token family. `GET /api/v1/me` returns the
-signed-in user.
+### Student login
 
-Classroom endpoints now require `Authorization: Bearer <accessToken>` with a
+POST `/api/v1/auth/student/login`
+
+```json
+{"username":"demo.asha.rao","password":"Password123!"}
+```
+
+Usernames are case-insensitive. Teacher, parent and student logins all follow
+the same first-login rule: when the response has
+`user.mustChangePassword: true`, the access token is only accepted by the
+password-change, refresh and logout endpoints; other requests return `403`
+`Password change required`.
+
+### Change password (teacher, parent and student)
+
+POST `/api/v1/auth/password` with any signed-in user's Bearer token. The old
+token is rejected for other endpoints (when it carries
+`mustChangePassword: true`) until the request succeeds. A successful change
+returns a fresh access token with `mustChangePassword: false`.
+
+```json
+{"currentPassword":"Password123!","newPassword":"NewPassword123!"}
+```
+
+All login endpoints return an access JWT (15 minutes) in the JSON body and set
+the rotating refresh token in an HttpOnly cookie. `POST /api/v1/auth/refresh`
+rotates it; `POST /api/v1/auth/logout` revokes the token family.
+`GET /api/v1/me` returns the signed-in user.
+
+Classroom endpoints require `Authorization: Bearer <accessToken>` with a
 teacher JWT. The classroom owner is taken from the token, so requests no longer
-send `teacherId`.
+send `teacherId`. Students receive `403` on classroom endpoints.
 
 ## Postman examples
 
@@ -64,11 +92,13 @@ POST `/api/v1/classrooms` with a teacher Bearer token
 ### Create a student and enroll them in Grade 7
 
 POST `/api/v1/classrooms/10000000-0000-4000-8000-000000000101/students`
-with a teacher Bearer token. Add a `password` in a parent object to let a newly
-created parent sign in with phone and password.
+with a teacher Bearer token. `temporaryPassword` is required and lets the
+student sign in with their username; they must change it on first login. Add a
+`password` in a parent object to let a newly created parent sign in with phone
+and password; that parent must also change it on first login.
 
 ```json
-{"username":"demo.isha.mehta","fullName":"Isha Mehta","parents":[{"fullName":"Priya Mehta","phone":"+12025550105","email":"priya.mehta@example.com","password":"Parent123!"}]}
+{"username":"demo.isha.mehta","fullName":"Isha Mehta","temporaryPassword":"TempPass123!","parents":[{"fullName":"Priya Mehta","phone":"+12025550105","email":"priya.mehta@example.com","password":"Parent123!"}]}
 ```
 
 ### Enroll an existing student in Grade 8

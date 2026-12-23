@@ -22,7 +22,8 @@ const users = [], contacts = [], classrooms = [], links = [], enrollments = [], 
 for (let i = 0; i < 12; i++) {
   const phone = "+1202555" + String(911 + i).padStart(4, "0");
   users.push({_id: id(1 + i), username: "bulk.teacher." + String(i + 1).padStart(2, "0"),
-    fullName: teacherNames[i], role: "TEACHER", passwordHash: devPasswordHash, createdBy: null, createdAt: now});
+    fullName: teacherNames[i], role: "TEACHER", passwordHash: devPasswordHash,
+    mustChangePassword: true, createdBy: null, createdAt: now});
   identities.push({_id: id(3101 + i), userId: id(1 + i), kind: "PHONE", value: phone, createdAt: now});
   for (let grade = 0; grade < 2; grade++) {
     classrooms.push({_id: id(101 + i * 2 + grade), teacherId: id(1 + i),
@@ -34,7 +35,8 @@ for (let i = 0; i < 95; i++) {
   const teacher = i % 12;
   users.push({_id: id(401 + i), username: "bulk.parent." + String(i + 1).padStart(3, "0"),
     fullName: parentFirst[Math.floor(i / surnames.length)] + " " + family,
-    role: "PARENT", passwordHash: devPasswordHash, createdBy: id(1 + teacher), createdAt: now});
+    role: "PARENT", passwordHash: devPasswordHash, mustChangePassword: true,
+    createdBy: id(1 + teacher), createdAt: now});
   contacts.push({_id: id(601 + i), parentId: id(401 + i), phone: phones[i],
     email: "bulk.parent." + String(i + 1).padStart(3, "0") + "@example.com"});
   identities.push({_id: id(3201 + i), userId: id(401 + i), kind: "PHONE", value: phones[i], createdAt: now});
@@ -46,7 +48,8 @@ for (let i = 0; i < 150; i++) {
   const studentId = id(201 + i);
   users.push({_id: studentId, username: "bulk.student." + String(i + 1).padStart(3, "0"),
     fullName: studentFirst[i % studentFirst.length] + " " + surnames[parent % surnames.length],
-    role: "STUDENT", createdBy: id(1 + teacher), createdAt: now});
+    role: "STUDENT", passwordHash: devPasswordHash, mustChangePassword: true,
+    createdBy: id(1 + teacher), createdAt: now});
   links.push({_id: id(801 + i), parentId: id(401 + parent), studentId,
     createdBy: id(1 + teacher), createdAt: now});
   enrollments.push({_id: id(1001 + i), classroomId: id(101 + teacher * 2 + grade), studentId});

@@ -7,9 +7,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.UUID;
+import com.aiguidedpractice.backend.auth.api.ChangePasswordRequest;
 import com.aiguidedpractice.backend.auth.api.LoginRequest;
 import com.aiguidedpractice.backend.auth.api.LoginResponse;
+import com.aiguidedpractice.backend.auth.api.StudentLoginRequest;
 import com.aiguidedpractice.backend.auth.api.UserView;
 import com.aiguidedpractice.backend.auth.config.AuthProperties;
 import com.aiguidedpractice.backend.auth.domain.RefreshToken;
@@ -31,6 +34,7 @@ import org.springframework.stereotype.Service;
 public class AuthService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String INVALID_CREDENTIALS = "Invalid phone number or password";
+    private static final String INVALID_STUDENT_CREDENTIALS = "Invalid username or password";
 
     public record AuthTokens(LoginResponse response, String refreshToken, Duration refreshTtl) {
     }
@@ -84,6 +88,47 @@ public class AuthService {
 
         String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString());
         return tokens(user, rawRefresh);
+    }
+
+    public AuthTokens loginStudent(StudentLoginRequest request) {
+        if (request == null || request.username() == null || request.username().isBlank()
+                || request.password() == null || request.password().isBlank()) {
+            throw AuthException.invalid("Username and password are required");
+        }
+        String username = request.username().strip().toLowerCase(Locale.ROOT);
+        User user = users.findByUsername(username).orElseThrow(AuthService::invalidStudentCredentials);
+        if (user.role() != Role.STUDENT || user.passwordHash() == null
+                || !passwordEncoder.matches(request.password(), user.passwordHash())) {
+            throw invalidStudentCredentials();
+        }
+
+        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString());
+        return tokens(user, rawRefresh);
+    }
+
+    public LoginResponse changePassword(String userId, ChangePasswordRequest request) {
+        if (request == null || request.currentPassword() == null || request.currentPassword().isBlank()
+                || request.newPassword() == null || request.newPassword().isBlank()) {
+            throw AuthException.invalid("Current and new password are required");
+        }
+        User user = users.findById(userId)
+                .orElseThrow(() -> AuthException.unauthorized("Account not found"));
+        if (user.passwordHash() == null
+                || !passwordEncoder.matches(request.currentPassword(), user.passwordHash())) {
+            throw AuthException.unauthorized("Current password is incorrect");
+        }
+        if (request.newPassword().equals(request.currentPassword())) {
+            throw AuthException.invalid("New password must be different from the current password");
+        }
+        String newPasswordHash = passwordEncoder.encode(request.newPassword());
+        // Update only the auth fields so extra metadata on the document (for example _seed) is preserved.
+        mongo.updateFirst(
+                Query.query(Criteria.where("_id").is(user.id())),
+                new Update().set("passwordHash", newPasswordHash).set("mustChangePassword", false),
+                User.class);
+        User updated = new User(user.id(), user.username(), user.fullName(), user.role(),
+                newPasswordHash, false, user.createdBy(), user.createdAt());
+        return new LoginResponse(jwt.issue(updated), "Bearer", jwt.accessTtlSeconds(), UserView.from(updated));
     }
 
     public AuthTokens refresh(String rawRefresh) {
@@ -153,6 +198,10 @@ public class AuthService {
 
     private static AuthException invalidCredentials() {
         return AuthException.unauthorized(INVALID_CREDENTIALS);
+    }
+
+    private static AuthException invalidStudentCredentials() {
+        return AuthException.unauthorized(INVALID_STUDENT_CREDENTIALS);
     }
 
     private static String randomToken() {

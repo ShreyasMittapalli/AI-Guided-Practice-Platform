@@ -59,8 +59,10 @@ class PeopleServiceTests {
     @Test
     void createsStudentAndReusesParentForSibling() {
         var parent = new CreateStudentRequest.ParentInput("Parent One", "+91 98000 00000", "Parent@Example.com");
-        var first = people.createStudent("teacher-1", new CreateStudentRequest("asha", "Asha", List.of(parent)));
-        var second = people.createStudent("teacher-1", new CreateStudentRequest("ravi", "Ravi", List.of(parent)));
+        var first = people.createStudent("teacher-1",
+                new CreateStudentRequest("asha", "Asha", "TempPass123!", List.of(parent)));
+        var second = people.createStudent("teacher-1",
+                new CreateStudentRequest("ravi", "Ravi", "TempPass123!", List.of(parent)));
         assertThat(first.role()).isEqualTo(Role.STUDENT);
         assertThat(second.id()).isNotEqualTo(first.id());
         assertThat(contacts.count()).isEqualTo(1);
@@ -69,25 +71,51 @@ class PeopleServiceTests {
         assertThat(contacts.findByPhone("+919800000000")).isPresent();
         assertThat(identities.findByKindAndValue(IdentityKind.PHONE, "+919800000000")).isPresent();
         assertThat(identities.findByKindAndValue(IdentityKind.EMAIL, "parent@example.com")).isPresent();
+        assertThat(first.mustChangePassword()).isTrue();
+        assertThat(first.passwordHash()).isNotBlank();
+    }
+
+    @Test
+    void newParentWithPasswordMustChangeOnFirstLogin() {
+        var parent = new CreateStudentRequest.ParentInput("Parent One", "+919800000000", null, "TempParent1!");
+        people.createStudent("teacher-1",
+                new CreateStudentRequest("asha", "Asha", "TempPass123!", List.of(parent)));
+        String parentId = contacts.findByPhone("+919800000000").orElseThrow().parentId();
+        User saved = users.findById(parentId).orElseThrow();
+        assertThat(saved.role()).isEqualTo(Role.PARENT);
+        assertThat(saved.passwordHash()).isNotBlank();
+        assertThat(saved.mustChangePassword()).isTrue();
     }
 
     @Test
     void rejectsMissingParentPhone() {
         var parent = new CreateStudentRequest.ParentInput("Parent One", null, null);
         assertThatThrownBy(() -> people.createStudent("teacher-1",
-                new CreateStudentRequest("asha", "Asha", List.of(parent))))
+                new CreateStudentRequest("asha", "Asha", "TempPass123!", List.of(parent))))
                 .isInstanceOf(PeopleException.class);
         assertThat(users.count()).isEqualTo(1);
         assertThat(links.count()).isZero();
     }
 
     @Test
+    void rejectsMissingStudentPassword() {
+        var parent = new CreateStudentRequest.ParentInput("Parent One", "+919800000000", null);
+        assertThatThrownBy(() -> people.createStudent("teacher-1",
+                new CreateStudentRequest("asha", "Asha", " ", List.of(parent))))
+                .isInstanceOf(PeopleException.class);
+        assertThat(users.findByUsername("asha")).isEmpty();
+        assertThat(contacts.count()).isZero();
+        assertThat(links.count()).isZero();
+    }
+
+    @Test
     void rollsBackStudentWhenContactConflicts() {
         var first = new CreateStudentRequest.ParentInput("Parent One", "+919800000000", "parent@example.com");
-        people.createStudent("teacher-1", new CreateStudentRequest("asha", "Asha", List.of(first)));
+        people.createStudent("teacher-1",
+                new CreateStudentRequest("asha", "Asha", "TempPass123!", List.of(first)));
         var conflicting = new CreateStudentRequest.ParentInput("Parent Two", "+919800000001", "parent@example.com");
         assertThatThrownBy(() -> people.createStudent("teacher-1",
-                new CreateStudentRequest("ravi", "Ravi", List.of(conflicting))))
+                new CreateStudentRequest("ravi", "Ravi", "TempPass123!", List.of(conflicting))))
                 .isInstanceOf(PeopleException.class);
         assertThat(users.findByUsername("ravi")).isEmpty();
         assertThat(contacts.count()).isEqualTo(1);
@@ -97,9 +125,10 @@ class PeopleServiceTests {
     @Test
     void rejectsDuplicateUsername() {
         var parent = new CreateStudentRequest.ParentInput("Parent One", "+919800000000", null);
-        people.createStudent("teacher-1", new CreateStudentRequest("asha", "Asha", List.of(parent)));
+        people.createStudent("teacher-1",
+                new CreateStudentRequest("asha", "Asha", "TempPass123!", List.of(parent)));
         assertThatThrownBy(() -> people.createStudent("teacher-1",
-                new CreateStudentRequest("ASHA", "Another Asha", List.of(parent))))
+                new CreateStudentRequest("ASHA", "Another Asha", "TempPass123!", List.of(parent))))
                 .isInstanceOf(PeopleException.class);
         assertThat(links.count()).isEqualTo(1);
     }

@@ -48,7 +48,8 @@ try {
     checkUnique("users", {username: t.username}, id(t.n));
     checkUnique("loginIdentities", {kind: "PHONE", value: phone}, id(900 + t.n));
     insertOnce("users", {_id: id(t.n), username: t.username, fullName: t.name,
-      role: "TEACHER", passwordHash: devPasswordHash, createdBy: null, createdAt: now});
+      role: "TEACHER", passwordHash: devPasswordHash, mustChangePassword: true,
+      createdBy: null, createdAt: now});
     insertOnce("loginIdentities", {_id: id(900 + t.n), userId: id(t.n), kind: "PHONE",
       value: phone, createdAt: now});
   }
@@ -59,7 +60,8 @@ try {
     checkUnique("parentContacts", {email: p.email}, id(p.n + 100));
     checkUnique("loginIdentities", {kind: "PHONE", value: p.phone}, id(950 + p.n));
     insertOnce("users", {_id: id(p.n), username, fullName: p.name, role: "PARENT",
-      passwordHash: devPasswordHash, createdBy: id(p.n <= 302 ? 1 : 2), createdAt: now});
+      passwordHash: devPasswordHash, mustChangePassword: true,
+      createdBy: id(p.n <= 302 ? 1 : 2), createdAt: now});
     insertOnce("parentContacts", {_id: id(p.n + 100), parentId: id(p.n), phone: p.phone, email: p.email});
     insertOnce("loginIdentities", {_id: id(950 + p.n), userId: id(p.n), kind: "PHONE",
       value: p.phone, createdAt: now});
@@ -76,7 +78,8 @@ try {
     checkUnique("parentLinks", {parentId: id(s.parent), studentId: id(s.n)}, id(s.n + 300));
     checkUnique("enrollments", {classroomId: id(s.classroom), studentId: id(s.n)}, id(s.n + 400));
     insertOnce("users", {_id: id(s.n), username: s.username, fullName: s.name,
-      role: "STUDENT", createdBy: id(teacher), createdAt: now});
+      role: "STUDENT", passwordHash: devPasswordHash, mustChangePassword: true,
+      createdBy: id(teacher), createdAt: now});
     insertOnce("parentLinks", {_id: id(s.n + 300), parentId: id(s.parent), studentId: id(s.n),
       createdBy: id(teacher), createdAt: now});
     insertOnce("enrollments", {_id: id(s.n + 400), classroomId: id(s.classroom), studentId: id(s.n)});

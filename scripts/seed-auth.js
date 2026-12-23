@@ -1,5 +1,6 @@
-// Local development auth backfill for the seeded teachers and parents.
+// Local development auth backfill for the seeded teachers, parents and students.
 // Every seeded account gets the development password "Password123!".
+// Seeded accounts must change it at first login.
 // Real deployments must provision accounts separately; never reuse this password.
 const databaseName = "ai_guided_practice";
 const devPasswordHash = "$2a$10$eos1vAFCyPq5KrD6sFI6KehTMLRdKly2IyPTezrdVaOJ8/XRm1buy";
@@ -40,12 +41,15 @@ function ensureIdentity(identityId, userId, phone, seed) {
 
 let teachersUpdated = 0;
 let parentsUpdated = 0;
+let studentsUpdated = 0;
 let identitiesCreated = 0;
 
 for (const t of teacherAccounts) {
   const teacher = db.users.findOne({_id: t.userId, role: "TEACHER"});
   if (!teacher) continue;
-  db.users.updateOne({_id: t.userId}, {$set: {passwordHash: devPasswordHash}});
+  db.users.updateOne({_id: t.userId}, {
+    $set: {passwordHash: devPasswordHash, mustChangePassword: true}
+  });
   teachersUpdated++;
   if (ensureIdentity(t.identityId, t.userId, t.phone, t.seed)) identitiesCreated++;
 }
@@ -61,13 +65,24 @@ for (const seed of [demoTag, bulkTag]) {
     } else {
       identityId = bulkId(3201 + Number(parent._id.slice(-3)) - 401);
     }
-    db.users.updateOne({_id: parent._id}, {$set: {passwordHash: devPasswordHash}});
+    db.users.updateOne({_id: parent._id}, {
+      $set: {passwordHash: devPasswordHash, mustChangePassword: true}
+    });
     parentsUpdated++;
     if (ensureIdentity(identityId, parent._id, contact.phone, seed)) identitiesCreated++;
+  }
+
+  const students = db.users.find({role: "STUDENT", _seed: seed}).toArray();
+  for (const student of students) {
+    db.users.updateOne({_id: student._id}, {
+      $set: {passwordHash: devPasswordHash, mustChangePassword: true}
+    });
+    studentsUpdated++;
   }
 }
 
 print("Auth seed complete for " + databaseName);
-print("Teachers updated: " + teachersUpdated + ", parents updated: " + parentsUpdated);
+print("Teachers updated: " + teachersUpdated + ", parents updated: " + parentsUpdated
+    + ", students updated: " + studentsUpdated);
 print("Login identities created: " + identitiesCreated);
-print("Development password for seeded accounts: Password123!");
+print("Development password for seeded accounts: Password123! (change required at first login)");

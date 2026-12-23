@@ -71,6 +71,7 @@ class ClassroomHttpSmokeTests {
 
         var student = exchange(HttpMethod.POST, BASE + "/" + classroomId + "/students", token, Map.of(
                 "username", "smoke.student", "fullName", "Test Student",
+                "temporaryPassword", "TempPass123!",
                 "parents", List.of(Map.of("fullName", "Test Parent", "phone", "+12025550111",
                         "password", "Parent123!"))), Map.class);
         assertThat(student.getStatusCode()).isEqualTo(HttpStatus.CREATED);
