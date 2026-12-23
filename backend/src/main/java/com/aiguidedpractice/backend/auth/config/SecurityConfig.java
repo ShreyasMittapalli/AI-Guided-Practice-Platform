@@ -75,8 +75,9 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login",
-                                "/api/v1/auth/student/login", "/api/v1/auth/refresh",
-                                "/api/v1/auth/logout").permitAll()
+                                "/api/v1/auth/student/login", "/api/v1/auth/google",
+                                "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/config").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/password").authenticated()
                         .requestMatchers("/api/v1/classrooms/**").hasRole("TEACHER")
                         .anyRequest().authenticated())

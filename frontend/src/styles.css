@@ -146,6 +146,10 @@ label { font-size: 13px; font-weight: 700; color: #d8daf0; margin-bottom: 8px; }
 .method-switch button.active { background: #34285e; color: #ded3ff; border-color: #715bb0; }
 .google-button { min-height: 49px; border: 1px solid #414561; background: #1c2038; color: #e8e9fa; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 650; font-size: 14px; }
 .google-button:hover { background: #272b49; }
+.google-button:disabled { opacity: .6; cursor: not-allowed; }
+.google-signin { display: flex; flex-direction: column; }
+.google-button-host { display: flex; justify-content: center; min-height: 44px; }
+.google-signin .form-hint { margin: 8px 0 0; text-align: center; }
 .phone-form { display: flex; flex-direction: column; }
 .notice, .help-copy { font-size: 13px; line-height: 1.5; color: #b6bbd5; }
 .notice { background: #29234b; border: 1px solid #493c79; border-radius: 10px; padding: 10px 12px; margin: 14px 0 0; color: #dfd5ff; }

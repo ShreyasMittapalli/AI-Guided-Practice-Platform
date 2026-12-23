@@ -23,8 +23,8 @@ function checkUnique(collection, fields, recordId) {
 }
 
 const teachers = [
-  {n: 1, username: "demo.maya.patel", name: "Maya Patel"},
-  {n: 2, username: "demo.daniel.lee", name: "Daniel Lee"}
+  {n: 1, username: "demo.maya.patel", name: "Maya Patel", email: "maya.patel@example.com"},
+  {n: 2, username: "demo.daniel.lee", name: "Daniel Lee", email: "daniel.lee@example.com"}
 ];
 const students = [
   {n: 201, username: "demo.asha.rao", name: "Asha Rao", parent: 301, classroom: 101},
@@ -47,11 +47,14 @@ try {
     const phone = "+1202555090" + t.n;
     checkUnique("users", {username: t.username}, id(t.n));
     checkUnique("loginIdentities", {kind: "PHONE", value: phone}, id(900 + t.n));
+    checkUnique("loginIdentities", {kind: "EMAIL", value: t.email}, id(902 + t.n));
     insertOnce("users", {_id: id(t.n), username: t.username, fullName: t.name,
       role: "TEACHER", passwordHash: devPasswordHash, mustChangePassword: true,
       createdBy: null, createdAt: now});
     insertOnce("loginIdentities", {_id: id(900 + t.n), userId: id(t.n), kind: "PHONE",
       value: phone, createdAt: now});
+    insertOnce("loginIdentities", {_id: id(902 + t.n), userId: id(t.n), kind: "EMAIL",
+      value: t.email, createdAt: now});
   }
   for (const p of parents) {
     const username = "demo.parent." + p.n;
@@ -59,12 +62,15 @@ try {
     checkUnique("parentContacts", {phone: p.phone}, id(p.n + 100));
     checkUnique("parentContacts", {email: p.email}, id(p.n + 100));
     checkUnique("loginIdentities", {kind: "PHONE", value: p.phone}, id(950 + p.n));
+    checkUnique("loginIdentities", {kind: "EMAIL", value: p.email}, id(1300 + p.n - 300));
     insertOnce("users", {_id: id(p.n), username, fullName: p.name, role: "PARENT",
       passwordHash: devPasswordHash, mustChangePassword: true,
       createdBy: id(p.n <= 302 ? 1 : 2), createdAt: now});
     insertOnce("parentContacts", {_id: id(p.n + 100), parentId: id(p.n), phone: p.phone, email: p.email});
     insertOnce("loginIdentities", {_id: id(950 + p.n), userId: id(p.n), kind: "PHONE",
       value: p.phone, createdAt: now});
+    insertOnce("loginIdentities", {_id: id(1300 + p.n - 300), userId: id(p.n), kind: "EMAIL",
+      value: p.email, createdAt: now});
   }
   for (const c of [
     {n: 101, teacher: 1, name: "Grade 7 Mathematics"},

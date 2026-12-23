@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Icon, GoogleMark } from './Icons'
 import LearningArt from './LearningArt'
 
@@ -8,9 +8,33 @@ const roles = [
   { id: 'parent', label: 'Parent' },
 ]
 
+let googleScriptPromise
+function loadGoogleScript() {
+  if (window.google?.accounts?.id) return Promise.resolve()
+  if (!googleScriptPromise) {
+    googleScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      script.src = 'https://accounts.google.com/gsi/client'
+      script.async = true
+      script.defer = true
+      script.onload = resolve
+      script.onerror = () => {
+        googleScriptPromise = null
+        reject(new Error('Failed to load Google Identity Services'))
+      }
+      document.head.appendChild(script)
+    })
+  }
+  return googleScriptPromise
+}
+
 function App() {
   const [role, setRole] = useState('student')
   const [method, setMethod] = useState('phone')
+  const [googleClientId, setGoogleClientId] = useState('')
+  const [googleConfigReady, setGoogleConfigReady] = useState(false)
+  const googleButtonRef = useRef(null)
+  const methodTouched = useRef(false)
   const [showPassword, setShowPassword] = useState(false)
   const [notice, setNotice] = useState('')
   const [noticeTone, setNoticeTone] = useState('info')
@@ -24,13 +48,69 @@ function App() {
   const [accessToken, setAccessToken] = useState('')
   const [loading, setLoading] = useState(false)
 
+  useEffect(() => {
+    let cancelled = false
+    fetch('/api/v1/auth/google/config')
+      .then(response => (response.ok ? response.json() : null))
+      .then(body => {
+        if (cancelled) return
+        setGoogleClientId(body?.enabled && body?.clientId ? body.clientId : '')
+      })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setGoogleConfigReady(true) })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (googleConfigReady && googleClientId && role !== 'student'
+        && !methodTouched.current && !mustChangePassword) {
+      setMethod('google')
+    }
+  }, [googleConfigReady, googleClientId, role, mustChangePassword])
+
+  useEffect(() => {
+    if (role === 'student' || method !== 'google' || !googleClientId || mustChangePassword) return
+    let cancelled = false
+    loadGoogleScript()
+      .then(() => {
+        if (cancelled) return
+        const container = googleButtonRef.current
+        if (!container || !window.google?.accounts?.id) return
+        container.innerHTML = ''
+        window.google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: response => {
+            if (response?.credential) {
+              signInWithGoogle(response.credential, role)
+            } else {
+              showNotice('Google sign-in did not return a credential. Please try again.', 'error')
+            }
+          },
+        })
+        window.google.accounts.id.renderButton(container, {
+          theme: 'filled_black',
+          size: 'large',
+          shape: 'pill',
+          text: 'continue_with',
+          width: 280,
+        })
+      })
+      .catch(() => {
+        if (!cancelled) {
+          showNotice('Could not load Google sign-in. Check your connection and try again.', 'error')
+        }
+      })
+    return () => { cancelled = true }
+  }, [role, method, googleClientId, mustChangePassword])
+
   function showNotice(message, tone = 'info') {
     setNotice(message)
     setNoticeTone(tone)
   }
   function changeRole(next) {
     setRole(next)
-    setMethod('phone')
+    methodTouched.current = false
+    setMethod(googleClientId ? 'google' : 'phone')
     setShowPassword(false)
     setNotice('')
     setNoticeTone('info')
@@ -67,6 +147,30 @@ function App() {
         setPassword('')
         showNotice(`Signed in as ${body.user.fullName} (${body.user.role.toLowerCase()}).`, 'success')
       }
+    } catch {
+      showNotice('Could not reach the server. Please try again.', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }
+  async function signInWithGoogle(credential, selectedRole) {
+    setNotice('')
+    setLoading(true)
+    try {
+      const response = await fetch('/api/v1/auth/google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ idToken: credential, role: selectedRole.toUpperCase() }),
+      })
+      const body = await response.json().catch(() => null)
+      if (!response.ok) {
+        showNotice(body?.detail || 'Unable to sign in with Google. Please try again.', 'error')
+        return
+      }
+      setAccessToken(body.accessToken)
+      setPassword('')
+      showNotice(`Signed in as ${body.user.fullName} (${body.user.role.toLowerCase()}).`, 'success')
     } catch {
       showNotice('Could not reach the server. Please try again.', 'error')
     } finally {
@@ -203,10 +307,18 @@ function App() {
               </form>
               : <div className="sign-in-form">
               <div className="method-switch" role="group" aria-label="Sign-in method">
-                <button type="button" className={method === 'google' ? 'active' : ''} onClick={() => {setMethod('google'); setNotice(''); setNoticeTone('info')}}>Google</button>
-                <button type="button" className={method === 'phone' ? 'active' : ''} onClick={() => {setMethod('phone'); setNotice(''); setNoticeTone('info')}}>Phone</button>
+                <button type="button" className={method === 'google' ? 'active' : ''} onClick={() => { methodTouched.current = true; setMethod('google'); setNotice(''); setNoticeTone('info') }}>Google</button>
+                <button type="button" className={method === 'phone' ? 'active' : ''} onClick={() => { methodTouched.current = true; setMethod('phone'); setNotice(''); setNoticeTone('info') }}>Phone</button>
               </div>
-              {method === 'google' ? <button type="button" className="google-button" onClick={() => showNotice('Google sign-in will be connected later.')}><GoogleMark/> Continue with Google</button> :
+              {method === 'google' ? <div className="google-signin">
+                {googleClientId ? <>
+                  <div ref={googleButtonRef} className="google-button-host"/>
+                  <p className="form-hint">Use the Google account whose email is registered with your school.</p>
+                </> : <>
+                  <button type="button" className="google-button" disabled><GoogleMark/> Continue with Google</button>
+                  <p className="form-hint">{googleConfigReady ? 'Google sign-in is not configured yet. Use Phone for now.' : 'Checking Google sign-in…'}</p>
+                </>}
+              </div> :
                 <form className="phone-form" onSubmit={signInWithPhone}>
                   <label htmlFor="phone">Phone number</label>
                   <div className="input-wrap"><Icon name="phone" size={19}/><input id="phone" name="phone" type="tel" placeholder="Include country code" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} required/></div>

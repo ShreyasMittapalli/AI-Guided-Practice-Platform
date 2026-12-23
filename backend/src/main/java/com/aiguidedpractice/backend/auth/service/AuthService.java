@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
 import com.aiguidedpractice.backend.auth.api.ChangePasswordRequest;
+import com.aiguidedpractice.backend.auth.api.GoogleLoginRequest;
 import com.aiguidedpractice.backend.auth.api.LoginRequest;
 import com.aiguidedpractice.backend.auth.api.LoginResponse;
 import com.aiguidedpractice.backend.auth.api.StudentLoginRequest;
@@ -19,6 +20,7 @@ import com.aiguidedpractice.backend.auth.domain.RefreshToken;
 import com.aiguidedpractice.backend.auth.repo.RefreshTokenRepository;
 import com.aiguidedpractice.backend.common.PhoneNumber;
 import com.aiguidedpractice.backend.people.domain.IdentityKind;
+import com.aiguidedpractice.backend.people.domain.LoginIdentity;
 import com.aiguidedpractice.backend.people.domain.Role;
 import com.aiguidedpractice.backend.people.domain.User;
 import com.aiguidedpractice.backend.people.repo.LoginIdentityRepository;
@@ -35,6 +37,8 @@ public class AuthService {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String INVALID_CREDENTIALS = "Invalid phone number or password";
     private static final String INVALID_STUDENT_CREDENTIALS = "Invalid username or password";
+    private static final String UNVERIFIED_GOOGLE = "Google sign-in could not be verified";
+    private static final String UNREGISTERED_GOOGLE = "This Google email is not registered";
 
     public record AuthTokens(LoginResponse response, String refreshToken, Duration refreshTtl) {
     }
@@ -46,10 +50,12 @@ public class AuthService {
     private final JwtService jwt;
     private final AuthProperties props;
     private final MongoTemplate mongo;
+    private final GoogleTokenVerifier googleVerifier;
 
     public AuthService(UserRepository users, LoginIdentityRepository identities,
                        RefreshTokenRepository refreshTokens, PasswordEncoder passwordEncoder,
-                       JwtService jwt, AuthProperties props, MongoTemplate mongo) {
+                       JwtService jwt, AuthProperties props, MongoTemplate mongo,
+                       GoogleTokenVerifier googleVerifier) {
         this.users = users;
         this.identities = identities;
         this.refreshTokens = refreshTokens;
@@ -57,6 +63,7 @@ public class AuthService {
         this.jwt = jwt;
         this.props = props;
         this.mongo = mongo;
+        this.googleVerifier = googleVerifier;
     }
 
     public AuthTokens login(LoginRequest request) {
@@ -86,8 +93,53 @@ public class AuthService {
             throw invalidCredentials();
         }
 
-        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString());
-        return tokens(user, rawRefresh);
+        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString(), false);
+        return tokens(user, rawRefresh, false);
+    }
+
+    public AuthTokens loginWithGoogle(GoogleLoginRequest request) {
+        if (request == null || request.idToken() == null || request.idToken().isBlank()) {
+            throw AuthException.invalid("Google ID token is required");
+        }
+        Role role = request.role();
+        if (role != Role.TEACHER && role != Role.PARENT) {
+            throw AuthException.invalid("Google sign-in is available only for teachers and parents");
+        }
+        String clientId = props.googleClientId();
+        if (clientId == null || clientId.isBlank()) {
+            throw AuthException.unavailable("Google sign-in is not configured");
+        }
+
+        var account = googleVerifier.verify(request.idToken().strip())
+                .orElseThrow(() -> AuthException.unauthorized(UNVERIFIED_GOOGLE));
+        if (!account.emailVerified() || account.email() == null || account.email().isBlank()
+                || account.subject() == null || account.subject().isBlank()) {
+            throw AuthException.unauthorized(UNVERIFIED_GOOGLE);
+        }
+
+        String email = account.email().strip().toLowerCase(Locale.ROOT);
+        LoginIdentity identity = identities.findByKindAndValue(IdentityKind.EMAIL, email)
+                .orElseThrow(() -> AuthException.unauthorized(UNREGISTERED_GOOGLE));
+        if (identity.googleSub() != null && !identity.googleSub().equals(account.subject())) {
+            throw AuthException.unauthorized(UNVERIFIED_GOOGLE);
+        }
+        User user = users.findById(identity.userId())
+                .orElseThrow(() -> AuthException.unauthorized(UNREGISTERED_GOOGLE));
+        if (user.role() != role) {
+            throw AuthException.forbidden("This email is not registered for the selected role");
+        }
+
+        if (identity.googleSub() == null) {
+            mongo.updateFirst(
+                    Query.query(Criteria.where("_id").is(identity.id())),
+                    new Update().set("googleSub", account.subject()),
+                    LoginIdentity.class);
+        }
+
+        // Google has already verified this person's identity, so a temporary
+        // password change is not required for this session.
+        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString(), true);
+        return tokens(user, rawRefresh, true);
     }
 
     public AuthTokens loginStudent(StudentLoginRequest request) {
@@ -102,8 +154,8 @@ public class AuthService {
             throw invalidStudentCredentials();
         }
 
-        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString());
-        return tokens(user, rawRefresh);
+        String rawRefresh = issueRefresh(user.id(), UUID.randomUUID().toString(), false);
+        return tokens(user, rawRefresh, false);
     }
 
     public LoginResponse changePassword(String userId, ChangePasswordRequest request) {
@@ -157,8 +209,8 @@ public class AuthService {
         }
 
         User user = users.findById(token.userId()).orElseThrow(AuthService::invalidCredentials);
-        String rawRefreshNew = issueRefresh(user.id(), token.familyId());
-        return tokens(user, rawRefreshNew);
+        String rawRefreshNew = issueRefresh(user.id(), token.familyId(), token.googleLogin());
+        return tokens(user, rawRefreshNew, token.googleLogin());
     }
 
     public void logout(String rawRefresh) {
@@ -169,17 +221,17 @@ public class AuthService {
                 .ifPresent(token -> revokeFamily(token.familyId()));
     }
 
-    public UserView me(String userId) {
+    public UserView me(String userId, boolean mustChangePassword) {
         return users.findById(userId)
-                .map(UserView::from)
+                .map(user -> UserView.from(user, mustChangePassword))
                 .orElseThrow(() -> AuthException.unauthorized("Account not found"));
     }
 
-    private String issueRefresh(String userId, String familyId) {
+    private String issueRefresh(String userId, String familyId, boolean googleLogin) {
         String raw = randomToken();
         Instant now = Instant.now();
         refreshTokens.insert(new RefreshToken(UUID.randomUUID().toString(), hash(raw),
-                userId, familyId, now.plus(props.refreshTokenTtl()), null, now));
+                userId, familyId, now.plus(props.refreshTokenTtl()), null, now, googleLogin));
         return raw;
     }
 
@@ -190,9 +242,10 @@ public class AuthService {
                 RefreshToken.class);
     }
 
-    private AuthTokens tokens(User user, String rawRefresh) {
-        LoginResponse response = new LoginResponse(jwt.issue(user), "Bearer",
-                jwt.accessTtlSeconds(), UserView.from(user));
+    private AuthTokens tokens(User user, String rawRefresh, boolean googleLogin) {
+        boolean mustChangePassword = !googleLogin && user.mustChangePassword();
+        LoginResponse response = new LoginResponse(jwt.issue(user, mustChangePassword), "Bearer",
+                jwt.accessTtlSeconds(), UserView.from(user, mustChangePassword));
         return new AuthTokens(response, rawRefresh, props.refreshTokenTtl());
     }
 

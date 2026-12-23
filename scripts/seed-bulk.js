@@ -25,6 +25,8 @@ for (let i = 0; i < 12; i++) {
     fullName: teacherNames[i], role: "TEACHER", passwordHash: devPasswordHash,
     mustChangePassword: true, createdBy: null, createdAt: now});
   identities.push({_id: id(3101 + i), userId: id(1 + i), kind: "PHONE", value: phone, createdAt: now});
+  identities.push({_id: id(3001 + i), userId: id(1 + i), kind: "EMAIL",
+    value: teacherNames[i].toLowerCase().replace(" ", ".") + "@example.com", createdAt: now});
   for (let grade = 0; grade < 2; grade++) {
     classrooms.push({_id: id(101 + i * 2 + grade), teacherId: id(1 + i),
       name: "Grade " + (7 + grade) + " Mathematics - " + teacherNames[i]});
@@ -37,9 +39,10 @@ for (let i = 0; i < 95; i++) {
     fullName: parentFirst[Math.floor(i / surnames.length)] + " " + family,
     role: "PARENT", passwordHash: devPasswordHash, mustChangePassword: true,
     createdBy: id(1 + teacher), createdAt: now});
-  contacts.push({_id: id(601 + i), parentId: id(401 + i), phone: phones[i],
-    email: "bulk.parent." + String(i + 1).padStart(3, "0") + "@example.com"});
+  const email = "bulk.parent." + String(i + 1).padStart(3, "0") + "@example.com";
+  contacts.push({_id: id(601 + i), parentId: id(401 + i), phone: phones[i], email});
   identities.push({_id: id(3201 + i), userId: id(401 + i), kind: "PHONE", value: phones[i], createdAt: now});
+  identities.push({_id: id(3301 + i), userId: id(401 + i), kind: "EMAIL", value: email, createdAt: now});
 }
 for (let i = 0; i < 150; i++) {
   const parent = i % 95;

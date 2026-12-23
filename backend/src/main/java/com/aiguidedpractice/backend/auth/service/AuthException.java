@@ -1,7 +1,7 @@
 package com.aiguidedpractice.backend.auth.service;
 
 public class AuthException extends RuntimeException {
-    public enum Kind { INVALID, UNAUTHORIZED }
+    public enum Kind { INVALID, UNAUTHORIZED, FORBIDDEN, UNAVAILABLE }
 
     private final Kind kind;
 
@@ -20,5 +20,13 @@ public class AuthException extends RuntimeException {
 
     public static AuthException unauthorized(String message) {
         return new AuthException(Kind.UNAUTHORIZED, message);
+    }
+
+    public static AuthException forbidden(String message) {
+        return new AuthException(Kind.FORBIDDEN, message);
+    }
+
+    public static AuthException unavailable(String message) {
+        return new AuthException(Kind.UNAVAILABLE, message);
     }
 }

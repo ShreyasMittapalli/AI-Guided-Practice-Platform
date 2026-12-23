@@ -18,6 +18,6 @@ public class MeController {
 
     @GetMapping("/me")
     public UserView me(@AuthenticationPrincipal Jwt jwt) {
-        return auth.me(jwt.getSubject());
+        return auth.me(jwt.getSubject(), Boolean.TRUE.equals(jwt.getClaimAsBoolean("mustChangePassword")));
     }
 }

@@ -12,9 +12,9 @@ A conflicting record causes the transaction to roll back. No data is deleted.
 
 ## Authentication (local development)
 
-Teacher and parent phone/password login and student username/password login are
-enabled for accounts already registered in MongoDB. Google OAuth and phone OTP
-sign-in are not connected yet.
+Teacher and parent phone/password login, Google sign-in for registered teacher
+and parent emails, and student username/password login are enabled for accounts
+already registered in MongoDB. Phone OTP sign-in is not connected yet.
 
 After the demo or bulk seed, backfill credentials with:
 
@@ -50,6 +50,56 @@ the same first-login rule: when the response has
 `user.mustChangePassword: true`, the access token is only accepted by the
 password-change, refresh and logout endpoints; other requests return `403`
 `Password change required`.
+
+### Google sign-in (teachers and parents)
+
+Google sign-in is available only for existing teacher and parent accounts whose
+email is registered as an `EMAIL` login identity. Students cannot sign in with
+Google. A Google session also skips the temporary-password change requirement;
+phone/password login still enforces it.
+
+Configure the backend with your Google OAuth **Web** client ID in
+`backend/.env` (copy `backend/.env.example` first):
+
+```dotenv
+GOOGLE_CLIENT_ID=1234567890-abcdef.apps.googleusercontent.com
+```
+
+`backend/.env` is ignored by git. Real environment variables still override it
+in deployments. Restart the backend after changing it (`mvn spring-boot:run`
+from `backend/`).
+
+Add `http://localhost:5173` (and any deployed frontend origin) to the client's
+Authorized JavaScript origins in Google Cloud Console. No client secret is
+needed. When `GOOGLE_CLIENT_ID` is blank, Google sign-in is disabled and the
+frontend shows a not-configured hint.
+
+The frontend reads `GET /api/v1/auth/google/config` and uses Google Identity
+Services. It posts the returned Google credential to:
+
+POST `/api/v1/auth/google`
+
+```json
+{"idToken":"<Google ID token>","role":"TEACHER"}
+```
+
+`role` must match the registered account role (`TEACHER` or `PARENT`). The
+backend verifies the Google signature, audience, issuer, expiry and verified
+email, looks up the registered email identity, binds the Google `sub` on first
+sign-in, and returns the same access JWT and refresh cookie as other logins.
+Unregistered or unverified emails return `401`; a role mismatch returns `403`.
+
+Seeded teachers and parents get `@example.com` dev email identities. Those are
+not real Google accounts. Register a real Google email for an existing account
+from the project root:
+
+```powershell
+.\scripts\register-email.ps1 -Username "demo.maya.patel" -Email "your.email@gmail.com"
+# or
+.\scripts\register-email.ps1 -Phone "+12025550901" -Email "your.email@gmail.com"
+```
+
+Each email can belong to only one account.
 
 ### Change password (teacher, parent and student)
 

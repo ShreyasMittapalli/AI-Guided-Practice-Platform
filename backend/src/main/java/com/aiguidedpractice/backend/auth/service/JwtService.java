@@ -21,6 +21,10 @@ public class JwtService {
     }
 
     public String issue(User user) {
+        return issue(user, user.mustChangePassword());
+    }
+
+    public String issue(User user, boolean mustChangePassword) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(props.issuer())
@@ -29,7 +33,7 @@ public class JwtService {
                 .subject(user.id())
                 .claim("role", user.role().name())
                 .claim("username", user.username())
-                .claim("mustChangePassword", user.mustChangePassword())
+                .claim("mustChangePassword", mustChangePassword)
                 .build();
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

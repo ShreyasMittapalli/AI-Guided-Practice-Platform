@@ -2,8 +2,12 @@ package com.aiguidedpractice.backend.auth;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import com.aiguidedpractice.backend.auth.repo.RefreshTokenRepository;
+import com.aiguidedpractice.backend.auth.service.GoogleTokenVerifier;
+import com.aiguidedpractice.backend.auth.service.VerifiedGoogleAccount;
 import com.aiguidedpractice.backend.classroom.repo.ClassroomRepository;
 import com.aiguidedpractice.backend.classroom.repo.EnrollmentRepository;
 import com.aiguidedpractice.backend.people.domain.IdentityKind;
@@ -24,6 +28,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -39,22 +47,49 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(AuthHttpTests.GoogleTestConfig.class)
 class AuthHttpTests {
     private static final String DATABASE = "practice_test_" + UUID.randomUUID().toString().replace("-", "");
     private static final String TEACHER_ID = "auth-teacher-1";
     private static final String TEACHER_PHONE = "+12025550101";
     private static final String TEACHER_PASSWORD = "TeacherPass1!";
+    private static final String TEACHER_EMAIL = "teacher.one@example.com";
     private static final String PARENT_ID = "auth-parent-1";
     private static final String PARENT_PHONE = "+12025550102";
     private static final String PARENT_PASSWORD = "ParentPass1!";
+    private static final String PARENT_EMAIL = "parent.one@example.com";
     private static final String STUDENT_ID = "auth-student-1";
     private static final String STUDENT_USERNAME = "student.one";
     private static final String STUDENT_TEMP_PASSWORD = "StudentTemp1!";
+    private static final String STUDENT_EMAIL = "student.one@example.com";
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.data.mongodb.uri", () ->
                 "mongodb://localhost:27018/" + DATABASE + "?replicaSet=rs0&directConnection=true");
+        registry.add("app.auth.google-client-id", () -> "test-google-client-id");
+    }
+
+    static class StubGoogleTokenVerifier implements GoogleTokenVerifier {
+        private final ConcurrentHashMap<String, VerifiedGoogleAccount> accounts = new ConcurrentHashMap<>();
+
+        void register(String token, String email, boolean emailVerified, String subject) {
+            accounts.put(token, new VerifiedGoogleAccount(email, emailVerified, subject));
+        }
+
+        @Override
+        public Optional<VerifiedGoogleAccount> verify(String idToken) {
+            return Optional.ofNullable(accounts.get(idToken));
+        }
+    }
+
+    @TestConfiguration
+    static class GoogleTestConfig {
+        @Bean
+        @Primary
+        StubGoogleTokenVerifier googleTokenVerifier() {
+            return new StubGoogleTokenVerifier();
+        }
     }
 
     @Autowired MockMvc mvc;
@@ -69,6 +104,7 @@ class AuthHttpTests {
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired PeopleService people;
     @Autowired MongoTemplate mongo;
+    @Autowired StubGoogleTokenVerifier googleVerifier;
 
     @BeforeEach
     void setup() {
@@ -85,12 +121,18 @@ class AuthHttpTests {
                 passwordEncoder.encode(TEACHER_PASSWORD), null, now));
         identities.insert(new LoginIdentity("id-teacher", TEACHER_ID,
                 IdentityKind.PHONE, TEACHER_PHONE, null, now));
+        identities.insert(new LoginIdentity("id-teacher-email", TEACHER_ID,
+                IdentityKind.EMAIL, TEACHER_EMAIL, null, now));
         users.insert(new User(PARENT_ID, "parent.one", "Parent One", Role.PARENT,
                 passwordEncoder.encode(PARENT_PASSWORD), TEACHER_ID, now));
         identities.insert(new LoginIdentity("id-parent", PARENT_ID,
                 IdentityKind.PHONE, PARENT_PHONE, null, now));
+        identities.insert(new LoginIdentity("id-parent-email", PARENT_ID,
+                IdentityKind.EMAIL, PARENT_EMAIL, null, now));
         users.insert(new User(STUDENT_ID, STUDENT_USERNAME, "Student One", Role.STUDENT,
                 passwordEncoder.encode(STUDENT_TEMP_PASSWORD), true, TEACHER_ID, now));
+        identities.insert(new LoginIdentity("id-student-email", STUDENT_ID,
+                IdentityKind.EMAIL, STUDENT_EMAIL, null, now));
     }
 
     @AfterAll
@@ -115,6 +157,13 @@ class AuthHttpTests {
 
     private String token(MvcResult result) throws Exception {
         return json.readTree(result.getResponse().getContentAsString()).path("accessToken").asText();
+    }
+
+    private MvcResult googleLogin(String idToken, Role role) throws Exception {
+        return mvc.perform(post("/api/v1/auth/google").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(java.util.Map.of(
+                                "idToken", idToken, "role", role.name()))))
+                .andReturn();
     }
 
     private MvcResult changePassword(String token, String currentPassword, String newPassword) throws Exception {
@@ -170,6 +219,108 @@ class AuthHttpTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Grade 7\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void googleConfigEndpointReturnsEnabledClientId() throws Exception {
+        mvc.perform(get("/api/v1/auth/google/config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.clientId").value("test-google-client-id"));
+    }
+
+    @Test
+    void teacherLogsInWithGoogleUsingRegisteredEmailAndBypassesTemporaryPassword() throws Exception {
+        requirePasswordChange(TEACHER_ID);
+        googleVerifier.register("teacher-google-token", "Teacher.One@Example.com", true, "google-teacher-1");
+
+        MvcResult login = googleLogin("teacher-google-token", Role.TEACHER);
+        assertThat(login.getResponse().getStatus()).isEqualTo(200);
+        var body = json.readTree(login.getResponse().getContentAsString());
+        assertThat(body.path("accessToken").asText()).isNotBlank();
+        assertThat(body.path("user").path("role").asText()).isEqualTo("TEACHER");
+        assertThat(body.path("user").path("username").asText()).isEqualTo("teacher.one");
+        assertThat(body.path("user").path("mustChangePassword").asBoolean()).isFalse();
+        String refresh = refreshCookie(login);
+
+        String token = token(login);
+        mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("TEACHER"))
+                .andExpect(jsonPath("$.mustChangePassword").value(false));
+        mvc.perform(post("/api/v1/classrooms").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Google Teacher Classroom\"}"))
+                .andExpect(status().isCreated());
+
+        // Refreshing keeps the Google session unrestricted even though the
+        // stored temporary password flag is still set for phone logins.
+        MvcResult refreshed = mvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("refresh_token", refresh)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.mustChangePassword").value(false))
+                .andReturn();
+        mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token(refreshed)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mustChangePassword").value(false));
+
+        // The phone login still requires changing the temporary password.
+        MvcResult phoneLogin = login(TEACHER_PHONE, TEACHER_PASSWORD, Role.TEACHER);
+        assertThat(phoneLogin.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(phoneLogin.getResponse().getContentAsString())
+                .path("user").path("mustChangePassword").asBoolean()).isTrue();
+
+        // The Google subject is bound on first sign-in and a different subject is rejected.
+        var identity = identities.findByKindAndValue(IdentityKind.EMAIL, TEACHER_EMAIL).orElseThrow();
+        assertThat(identity.googleSub()).isEqualTo("google-teacher-1");
+        googleVerifier.register("teacher-google-other-sub", TEACHER_EMAIL, true, "google-teacher-2");
+        assertThat(googleLogin("teacher-google-other-sub", Role.TEACHER).getResponse().getStatus())
+                .isEqualTo(401);
+    }
+
+    @Test
+    void parentLogsInWithGoogleAndTeacherEndpointsStayForbidden() throws Exception {
+        googleVerifier.register("parent-google-token", PARENT_EMAIL, true, "google-parent-1");
+        MvcResult login = googleLogin("parent-google-token", Role.PARENT);
+        assertThat(login.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(login.getResponse().getContentAsString())
+                .path("user").path("role").asText()).isEqualTo("PARENT");
+        String token = token(login);
+        mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("PARENT"));
+        mvc.perform(post("/api/v1/classrooms").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Nope\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void googleLoginRejectsInvalidUnregisteredUnverifiedAndWrongRole() throws Exception {
+        googleVerifier.register("unregistered-token", "nobody@example.com", true, "google-nobody");
+        googleVerifier.register("unverified-token", TEACHER_EMAIL, false, "google-teacher-1");
+        googleVerifier.register("teacher-wrong-role", TEACHER_EMAIL, true, "google-teacher-1");
+        googleVerifier.register("student-google-token", STUDENT_EMAIL, true, "google-student-1");
+
+        assertThat(googleLogin("not-a-google-token", Role.TEACHER).getResponse().getStatus()).isEqualTo(401);
+        MvcResult unregistered = googleLogin("unregistered-token", Role.TEACHER);
+        assertThat(unregistered.getResponse().getStatus()).isEqualTo(401);
+        assertThat(unregistered.getResponse().getContentAsString()).contains("not registered");
+        assertThat(googleLogin("unverified-token", Role.TEACHER).getResponse().getStatus()).isEqualTo(401);
+
+        MvcResult wrongRole = googleLogin("teacher-wrong-role", Role.PARENT);
+        assertThat(wrongRole.getResponse().getStatus()).isEqualTo(403);
+        assertThat(wrongRole.getResponse().getContentAsString())
+                .contains("not registered for the selected role");
+        assertThat(wrongRole.getResponse().getHeader(HttpHeaders.SET_COOKIE)).isNull();
+
+        assertThat(googleLogin("student-google-token", Role.TEACHER).getResponse().getStatus()).isEqualTo(403);
+        assertThat(googleLogin("student-google-token", Role.STUDENT).getResponse().getStatus()).isEqualTo(400);
+        MvcResult missingToken = mvc.perform(post("/api/v1/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idToken\":\"  \",\"role\":\"TEACHER\"}"))
+                .andReturn();
+        assertThat(missingToken.getResponse().getStatus()).isEqualTo(400);
     }
 
     @Test

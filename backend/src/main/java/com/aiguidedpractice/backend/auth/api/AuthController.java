@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,6 +31,21 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
         var tokens = auth.login(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE, cookie(tokens.refreshToken(), tokens.refreshTtl()).toString())
+                .body(tokens.response());
+    }
+
+    @GetMapping("/google/config")
+    public GoogleConfigResponse googleConfig() {
+        String clientId = props.googleClientId();
+        boolean enabled = clientId != null && !clientId.isBlank();
+        return new GoogleConfigResponse(enabled, enabled ? clientId.strip() : null);
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<LoginResponse> googleLogin(@RequestBody GoogleLoginRequest request) {
+        var tokens = auth.loginWithGoogle(request);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, cookie(tokens.refreshToken(), tokens.refreshTtl()).toString())
                 .body(tokens.response());
