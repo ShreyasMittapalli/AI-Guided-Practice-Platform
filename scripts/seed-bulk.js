@@ -1,6 +1,7 @@
 // Bulk local classroom data. Reruns do not overwrite existing documents.
 const databaseName = "ai_guided_practice";
 const tag = "classroom-bulk-v1";
+const devPasswordHash = "$2a$10$eos1vAFCyPq5KrD6sFI6KehTMLRdKly2IyPTezrdVaOJ8/XRm1buy";
 const id = n => "20000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const now = new Date();
 const teacherNames = [
@@ -17,10 +18,12 @@ const phones = Array.from({length: 100}, (_, i) => i + 100)
   .filter(n => n < 101 || n > 105)
   .map(n => "+1202555" + String(n).padStart(4, "0"));
 
-const users = [], contacts = [], classrooms = [], links = [], enrollments = [];
+const users = [], contacts = [], classrooms = [], links = [], enrollments = [], identities = [];
 for (let i = 0; i < 12; i++) {
+  const phone = "+1202555" + String(911 + i).padStart(4, "0");
   users.push({_id: id(1 + i), username: "bulk.teacher." + String(i + 1).padStart(2, "0"),
-    fullName: teacherNames[i], role: "TEACHER", createdBy: null, createdAt: now});
+    fullName: teacherNames[i], role: "TEACHER", passwordHash: devPasswordHash, createdBy: null, createdAt: now});
+  identities.push({_id: id(3101 + i), userId: id(1 + i), kind: "PHONE", value: phone, createdAt: now});
   for (let grade = 0; grade < 2; grade++) {
     classrooms.push({_id: id(101 + i * 2 + grade), teacherId: id(1 + i),
       name: "Grade " + (7 + grade) + " Mathematics - " + teacherNames[i]});
@@ -31,9 +34,10 @@ for (let i = 0; i < 95; i++) {
   const teacher = i % 12;
   users.push({_id: id(401 + i), username: "bulk.parent." + String(i + 1).padStart(3, "0"),
     fullName: parentFirst[Math.floor(i / surnames.length)] + " " + family,
-    role: "PARENT", createdBy: id(1 + teacher), createdAt: now});
+    role: "PARENT", passwordHash: devPasswordHash, createdBy: id(1 + teacher), createdAt: now});
   contacts.push({_id: id(601 + i), parentId: id(401 + i), phone: phones[i],
     email: "bulk.parent." + String(i + 1).padStart(3, "0") + "@example.com"});
+  identities.push({_id: id(3201 + i), userId: id(401 + i), kind: "PHONE", value: phones[i], createdAt: now});
 }
 for (let i = 0; i < 150; i++) {
   const parent = i % 95;
@@ -83,6 +87,7 @@ try {
   checkPairs("enrollments", enrollments, ["classroomId", "studentId"]);
   const counts = {
     users: insertOnce("users", users),
+    loginIdentities: insertOnce("loginIdentities", identities),
     parentContacts: insertOnce("parentContacts", contacts),
     classrooms: insertOnce("classrooms", classrooms),
     parentLinks: insertOnce("parentLinks", links),
@@ -93,7 +98,7 @@ try {
   print("New documents: " + JSON.stringify(counts));
   print("Dataset: 12 teachers, 150 students, 95 parents, 24 classrooms.");
   print("First classroom: " + id(101));
-  print("First teacher: " + id(1));
+  print("First teacher: " + id(1) + " (phone +12025550911)");
   print("First student: " + id(201));
 } catch (error) {
   try { session.abortTransaction(); } catch (_) {}

@@ -1,6 +1,7 @@
 // Local classroom demo data. Existing documents are left unchanged on reruns.
 const databaseName = "ai_guided_practice";
 const seedTag = "classroom-demo-v1";
+const devPasswordHash = "$2a$10$eos1vAFCyPq5KrD6sFI6KehTMLRdKly2IyPTezrdVaOJ8/XRm1buy";
 const id = n => "10000000-0000-4000-8000-" + String(n).padStart(12, "0");
 const now = new Date();
 const session = db.getMongo().startSession();
@@ -43,18 +44,25 @@ const parents = [
 try {
   session.startTransaction();
   for (const t of teachers) {
+    const phone = "+1202555090" + t.n;
     checkUnique("users", {username: t.username}, id(t.n));
+    checkUnique("loginIdentities", {kind: "PHONE", value: phone}, id(900 + t.n));
     insertOnce("users", {_id: id(t.n), username: t.username, fullName: t.name,
-      role: "TEACHER", createdBy: null, createdAt: now});
+      role: "TEACHER", passwordHash: devPasswordHash, createdBy: null, createdAt: now});
+    insertOnce("loginIdentities", {_id: id(900 + t.n), userId: id(t.n), kind: "PHONE",
+      value: phone, createdAt: now});
   }
   for (const p of parents) {
     const username = "demo.parent." + p.n;
     checkUnique("users", {username}, id(p.n));
     checkUnique("parentContacts", {phone: p.phone}, id(p.n + 100));
     checkUnique("parentContacts", {email: p.email}, id(p.n + 100));
+    checkUnique("loginIdentities", {kind: "PHONE", value: p.phone}, id(950 + p.n));
     insertOnce("users", {_id: id(p.n), username, fullName: p.name, role: "PARENT",
-      createdBy: id(p.n <= 302 ? 1 : 2), createdAt: now});
+      passwordHash: devPasswordHash, createdBy: id(p.n <= 302 ? 1 : 2), createdAt: now});
     insertOnce("parentContacts", {_id: id(p.n + 100), parentId: id(p.n), phone: p.phone, email: p.email});
+    insertOnce("loginIdentities", {_id: id(950 + p.n), userId: id(p.n), kind: "PHONE",
+      value: p.phone, createdAt: now});
   }
   for (const c of [
     {n: 101, teacher: 1, name: "Grade 7 Mathematics"},

@@ -3,6 +3,7 @@ package com.aiguidedpractice.backend.people;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import com.aiguidedpractice.backend.auth.repo.RefreshTokenRepository;
 import com.aiguidedpractice.backend.people.domain.*;
 import com.aiguidedpractice.backend.people.repo.*;
 import com.aiguidedpractice.backend.people.service.CreateStudentRequest;
@@ -35,10 +36,14 @@ class PeopleServiceTests {
     @Autowired UserRepository users;
     @Autowired ParentContactRepository contacts;
     @Autowired ParentLinkRepository links;
+    @Autowired LoginIdentityRepository identities;
+    @Autowired RefreshTokenRepository refreshTokens;
     @Autowired MongoTemplate mongo;
 
     @BeforeEach
     void setup() {
+        refreshTokens.deleteAll();
+        identities.deleteAll();
         links.deleteAll();
         contacts.deleteAll();
         users.deleteAll();
@@ -62,6 +67,8 @@ class PeopleServiceTests {
         assertThat(links.count()).isEqualTo(2);
         assertThat(users.count()).isEqualTo(4);
         assertThat(contacts.findByPhone("+919800000000")).isPresent();
+        assertThat(identities.findByKindAndValue(IdentityKind.PHONE, "+919800000000")).isPresent();
+        assertThat(identities.findByKindAndValue(IdentityKind.EMAIL, "parent@example.com")).isPresent();
     }
 
     @Test

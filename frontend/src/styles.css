@@ -139,6 +139,8 @@ label { font-size: 13px; font-weight: 700; color: #d8daf0; margin-bottom: 8px; }
   color: #fff; font-size: 15px; font-weight: 700; box-shadow: 0 5px 22px #7356e83b; margin-top: 3px;
 }
 .primary-button:hover { filter: brightness(1.13); }
+.primary-button:disabled { opacity: .65; cursor: wait; }
+.form-hint { margin: -6px 0 14px; color: #9298b8; font-size: 12px; line-height: 1.45; }
 .method-switch { display: flex; gap: 6px; margin-bottom: 17px; }
 .method-switch button { border: 1px solid #3b3e5b; border-radius: 20px; padding: 8px 15px; background: #15192e; color: #b6bbd5; font-size: 13px; font-weight: 600; }
 .method-switch button.active { background: #34285e; color: #ded3ff; border-color: #715bb0; }
@@ -147,6 +149,7 @@ label { font-size: 13px; font-weight: 700; color: #d8daf0; margin-bottom: 8px; }
 .phone-form { display: flex; flex-direction: column; }
 .notice, .help-copy { font-size: 13px; line-height: 1.5; color: #b6bbd5; }
 .notice { background: #29234b; border: 1px solid #493c79; border-radius: 10px; padding: 10px 12px; margin: 14px 0 0; color: #dfd5ff; }
+.notice.success { background: #17372f; border-color: #2c6b5a; color: #c9f5e6; }
 .help-area { margin-top: 22px; border-top: 1px solid #30344d; padding-top: 17px; }
 .help-button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: #b5aaff; font-size: 13px; font-weight: 650; padding: 0; }
 .help-copy { margin: 9px 0 0; }

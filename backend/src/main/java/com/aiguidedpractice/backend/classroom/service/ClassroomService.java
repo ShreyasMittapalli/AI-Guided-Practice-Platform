@@ -36,19 +36,29 @@ public class ClassroomService {
     }
 
     @Transactional
-    public User createStudent(String classroomId, CreateStudentRequest request) {
-        Classroom classroom = requireClassroom(classroomId);
-        User student = people.createStudent(classroom.teacherId(), request);
-        enroll(classroomId, student.id());
+    public User createStudent(String teacherId, String classroomId, CreateStudentRequest request) {
+        Classroom classroom = requireOwned(teacherId, classroomId);
+        User student = people.createStudent(teacherId, request);
+        enrollStudent(classroom.id(), student.id());
         return student;
     }
 
-    public Enrollment enroll(String classroomId, String studentId) {
-        requireClassroom(classroomId);
+    public Enrollment enroll(String teacherId, String classroomId, String studentId) {
+        requireOwned(teacherId, classroomId);
         if (studentId == null || studentId.isBlank()) {
             throw new ClassroomException(INVALID, "Student ID is required");
         }
         people.requireStudent(studentId);
+        return enrollStudent(classroomId, studentId);
+    }
+
+    public List<User> students(String teacherId, String classroomId) {
+        requireOwned(teacherId, classroomId);
+        var ids = enrollments.findByClassroomId(classroomId).stream().map(Enrollment::studentId).toList();
+        return people.studentsByIds(ids);
+    }
+
+    private Enrollment enrollStudent(String classroomId, String studentId) {
         if (enrollments.existsByClassroomIdAndStudentId(classroomId, studentId)) {
             throw new ClassroomException(CONFLICT, "Student is already enrolled");
         }
@@ -59,10 +69,16 @@ public class ClassroomService {
         }
     }
 
-    public List<User> students(String classroomId) {
-        requireClassroom(classroomId);
-        var ids = enrollments.findByClassroomId(classroomId).stream().map(Enrollment::studentId).toList();
-        return people.studentsByIds(ids);
+    private Classroom requireOwned(String teacherId, String classroomId) {
+        if (teacherId == null || teacherId.isBlank()) {
+            throw new ClassroomException(INVALID, "Teacher ID is required");
+        }
+        people.requireTeacher(teacherId);
+        Classroom classroom = requireClassroom(classroomId);
+        if (!classroom.teacherId().equals(teacherId)) {
+            throw new ClassroomException(FORBIDDEN, "Classroom does not belong to this teacher");
+        }
+        return classroom;
     }
 
     private Classroom requireClassroom(String id) {

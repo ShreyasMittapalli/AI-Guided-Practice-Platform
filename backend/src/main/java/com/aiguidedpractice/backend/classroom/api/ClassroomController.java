@@ -7,6 +7,8 @@ import com.aiguidedpractice.backend.classroom.service.ClassroomService;
 import com.aiguidedpractice.backend.people.domain.User;
 import com.aiguidedpractice.backend.people.service.CreateStudentRequest;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -18,7 +20,7 @@ public class ClassroomController {
         this.classrooms = classrooms;
     }
 
-    public record CreateClassroomRequest(String teacherId, String name) {
+    public record CreateClassroomRequest(String name) {
     }
 
     public record EnrollRequest(String studentId) {
@@ -26,24 +28,27 @@ public class ClassroomController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Classroom create(@RequestBody CreateClassroomRequest request) {
-        return classrooms.create(request.teacherId(), request.name());
+    public Classroom create(@AuthenticationPrincipal Jwt jwt,
+                            @RequestBody CreateClassroomRequest request) {
+        return classrooms.create(jwt.getSubject(), request.name());
     }
 
     @PostMapping("/{id}/students")
     @ResponseStatus(HttpStatus.CREATED)
-    public User createStudent(@PathVariable String id, @RequestBody CreateStudentRequest request) {
-        return classrooms.createStudent(id, request);
+    public User createStudent(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                              @RequestBody CreateStudentRequest request) {
+        return classrooms.createStudent(jwt.getSubject(), id, request);
     }
 
     @PostMapping("/{id}/enrollments")
     @ResponseStatus(HttpStatus.CREATED)
-    public Enrollment enroll(@PathVariable String id, @RequestBody EnrollRequest request) {
-        return classrooms.enroll(id, request.studentId());
+    public Enrollment enroll(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                             @RequestBody EnrollRequest request) {
+        return classrooms.enroll(jwt.getSubject(), id, request.studentId());
     }
 
     @GetMapping("/{id}/students")
-    public List<User> students(@PathVariable String id) {
-        return classrooms.students(id);
+    public List<User> students(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+        return classrooms.students(jwt.getSubject(), id);
     }
 }

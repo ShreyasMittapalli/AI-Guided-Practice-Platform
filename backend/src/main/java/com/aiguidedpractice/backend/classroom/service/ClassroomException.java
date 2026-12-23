@@ -1,7 +1,7 @@
 package com.aiguidedpractice.backend.classroom.service;
 
 public class ClassroomException extends RuntimeException {
-    public enum Kind { INVALID, NOT_FOUND, CONFLICT }
+    public enum Kind { INVALID, NOT_FOUND, FORBIDDEN, CONFLICT }
 
     private final Kind kind;
 
