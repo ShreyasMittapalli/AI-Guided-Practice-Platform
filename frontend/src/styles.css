@@ -211,3 +211,192 @@ label { font-size: 13px; font-weight: 700; color: #d8daf0; margin-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Authenticated workspace shell */
+.session-loading {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 46px 32px; border-radius: 22px; border: 1px solid #383653;
+  background: radial-gradient(ellipse at 50% 0%, #27234970, transparent 60%), #12162a;
+  color: #9da2c0; font-size: 13px; text-align: center;
+}
+.session-loading strong { color: #f0eeff; font-size: 17px; letter-spacing: -.02em; }
+.loading-spinner {
+  width: 34px; height: 34px; border-radius: 50%; margin-bottom: 6px;
+  border: 3px solid #373157; border-top-color: #a99bff; animation: shell-spin .8s linear infinite;
+}
+@keyframes shell-spin { to { transform: rotate(360deg); } }
+
+.shell-header { flex-wrap: wrap; row-gap: 12px; }
+.shell-account { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.account-chip {
+  display: flex; align-items: center; gap: 10px; min-width: 0; padding: 5px 14px 5px 5px;
+  border: 1px solid #363953; border-radius: 100px; background: #14172bbf;
+}
+.account-avatar {
+  width: 36px; height: 36px; flex: 0 0 auto; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(145deg, #7760e8, #4330a2); border: 1px solid #b09cff7a;
+  color: #fff; font-size: 12px; font-weight: 750; letter-spacing: .02em;
+}
+.account-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.account-copy strong { font-size: 13px; color: #f0eeff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+.account-copy small { font-size: 11px; color: #9ca1bf; }
+.logout-button {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px;
+  border: 1px solid #3f4260; border-radius: 100px; background: #15192e; color: #c9cce5;
+  font-size: 13px; font-weight: 650; transition: background .15s, color .15s, border-color .15s;
+}
+.logout-button:hover { background: #262b49; color: #f2f0ff; border-color: #6653a4; }
+.logout-button:disabled { opacity: .65; cursor: wait; }
+
+.shell-main {
+  width: min(1180px, calc(100% - 80px)); margin-inline: auto; flex: 1;
+  display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 24px;
+  align-items: start; padding: 10px 0 42px;
+}
+.shell-sidebar {
+  background: #12162acc; border: 1px solid #383653; border-radius: 22px; padding: 20px;
+  box-shadow: 0 18px 50px #0004, inset 0 1px 0 #ffffff0a;
+}
+.shell-role-card { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 1px solid #30344d; }
+.shell-role-icon {
+  width: 42px; height: 42px; flex: 0 0 auto; border-radius: 13px; display: grid; place-items: center;
+  border: 1px solid #ffffff1f; color: #fff;
+}
+.shell-role-icon.student, .shell-hero-art.student { background: linear-gradient(145deg, #7560e8, #4330a2); }
+.shell-role-icon.teacher, .shell-hero-art.teacher { background: linear-gradient(145deg, #2d84b8, #244c92); }
+.shell-hero-art.parent, .shell-role-icon.parent { background: linear-gradient(145deg, #b05e9e, #6b368c); }
+.shell-eyebrow { font-size: 9px; font-weight: 750; letter-spacing: .14em; color: #a99bff; }
+.shell-role-name { margin-top: 4px; font-size: 14px; font-weight: 700; color: #efecff; }
+.shell-nav { display: flex; flex-direction: column; gap: 6px; margin: 18px 0; }
+.shell-nav-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px;
+  border: 1px solid transparent; border-radius: 11px; background: transparent;
+  color: #aeb2ce; font-size: 13.5px; font-weight: 600; text-align: left;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.shell-nav-item:hover { background: #1b2038; color: #e4e0fb; }
+.shell-nav-item.active {
+  background: linear-gradient(130deg, #342b65, #29234d); color: #e5dcff; border-color: #6653a4;
+  box-shadow: inset 0 1px 0 #ffffff12;
+}
+.shell-sidebar-foot {
+  display: flex; align-items: flex-start; gap: 9px; padding-top: 16px; border-top: 1px solid #30344d;
+  color: #8f95b5; font-size: 11.5px; line-height: 1.5;
+}
+.shell-sidebar-foot svg { flex: 0 0 auto; margin-top: 1px; color: #a99bff; }
+.shell-sidebar-foot p { margin: 0; }
+.shell-sidebar-foot strong { color: #c9c5e9; font-weight: 650; }
+
+.shell-content { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.shell-hero {
+  position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  padding: 32px 34px; border: 1px solid #3b3a5e; border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 88% 20%, #6d4cbe3d 0%, transparent 45%),
+    radial-gradient(ellipse at 5% 100%, #2f3b7d45 0%, transparent 48%),
+    #13172c;
+  box-shadow: inset 0 1px 0 #ffffff0a, 0 18px 50px #0003;
+}
+.shell-title {
+  font-family: Georgia, "Times New Roman", serif; font-weight: 500;
+  font-size: clamp(30px, 3.8vw, 44px); line-height: 1.05; letter-spacing: -.045em;
+  margin: 12px 0 10px; color: #f5efff;
+}
+.shell-lead { margin: 0; max-width: 540px; color: #b6bad6; font-size: 14.5px; line-height: 1.6; }
+.shell-hero-art {
+  width: 92px; height: 92px; flex: 0 0 auto; border-radius: 26px; display: grid; place-items: center;
+  border: 1px solid #ffffff26; color: #fff; box-shadow: 0 14px 34px #0005, inset 0 1px 0 #ffffff30;
+}
+.shell-section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.shell-section-head p { margin: 0; color: #959ab8; font-size: 13px; }
+.shell-heading { margin: 7px 0 6px; font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 1.2; color: #f1eeff; }
+.shell-muted { margin: 0; color: #959ab8; font-size: 13px; }
+.shell-card-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.shell-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px;
+  border: 1px solid #343653; border-radius: 18px; text-align: left; color: inherit; font: inherit;
+  background: radial-gradient(ellipse at 100% 0%, #2a25525c, transparent 55%), #12162a;
+  box-shadow: inset 0 1px 0 #ffffff08;
+  transition: transform .15s, border-color .15s, box-shadow .15s;
+}
+.shell-card:hover {
+  transform: translateY(-2px); border-color: #6c58a8;
+  box-shadow: 0 16px 36px #0005, inset 0 1px 0 #ffffff10;
+}
+.shell-card-icon {
+  width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center;
+  background: linear-gradient(145deg, #3a3070, #262148); border: 1px solid #6653a4; color: #cfc2ff;
+}
+.shell-card strong { font-size: 15.5px; color: #f0eeff; letter-spacing: -.01em; }
+.shell-card p { margin: 0; flex: 1; color: #9ea3c1; font-size: 13px; line-height: 1.55; }
+.shell-card-action {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 0;
+  border: 0; background: transparent; color: #bcaeff; font-size: 12.5px; font-weight: 700;
+}
+.shell-card-action.as-button {
+  margin-top: 4px; padding: 10px 14px; border-radius: 10px; border: 1px solid #55478c;
+  background: #2b2452; color: #ded3ff; font-size: 13px;
+}
+.shell-card-action.as-button:hover { background: #372e63; }
+.shell-account-panel {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+  padding: 22px 24px; border: 1px solid #31344f; border-radius: 20px; background: #101427b8;
+}
+.shell-account-list { display: flex; flex-wrap: wrap; gap: 22px; margin: 0; }
+.shell-account-list dt { margin-bottom: 4px; font-size: 9.5px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; color: #8f94b3; }
+.shell-account-list dd { margin: 0; font-size: 13px; font-weight: 650; color: #e6e3fa; }
+
+.shell-placeholder-wrap { display: flex; flex-direction: column; }
+.shell-back-button {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 15px; border-radius: 12px;
+  border: 1px solid #3b3e5b; background: #14182c; color: #c8cbe4; font-size: 13px; font-weight: 600;
+}
+.shell-back-button:hover { background: #1e2340; color: #efedff; border-color: #6653a4; }
+.shell-empty-state {
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 56px 28px;
+  border: 1px dashed #44476a; border-radius: 22px; background: #10142799; text-align: center;
+}
+.shell-empty-icon {
+  width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; margin-bottom: 4px;
+  background: linear-gradient(145deg, #352c68, #252048); border: 1px solid #6653a4; color: #cfc2ff;
+}
+.shell-empty-state p { margin: 0 0 8px; max-width: 460px; color: #9ea3c1; font-size: 14px; line-height: 1.6; }
+
+@media (max-width: 900px) {
+  .shell-main { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .shell-sidebar { padding: 16px; }
+  .shell-role-card { padding-bottom: 14px; }
+  .shell-nav { flex-direction: row; flex-wrap: wrap; margin: 14px 0 0; }
+  .shell-nav-item { width: auto; flex: 0 0 auto; }
+  .shell-sidebar-foot { display: none; }
+}
+@media (max-width: 1024px) {
+  .shell-main { width: calc(100% - 48px); }
+}
+@media (max-width: 760px) {
+  .shell-main { width: calc(100% - 36px); padding-bottom: 30px; }
+  .shell-header { padding: 18px 0; }
+  .shell-hero { padding: 26px 24px; }
+  .shell-account-panel { align-items: flex-start; }
+}
+@media (max-width: 600px) {
+  .account-copy { display: none; }
+  .account-chip { padding: 4px; border-radius: 50%; }
+  .shell-account { gap: 8px; }
+  .logout-button { padding: 0 12px; }
+  .shell-card-grid { grid-template-columns: minmax(0, 1fr); }
+  .shell-section-head { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .shell-hero-art { width: 68px; height: 68px; border-radius: 20px; }
+  .shell-hero-art svg { width: 30px; height: 30px; }
+  .shell-empty-state { padding: 40px 20px; }
+}
+@media (max-width: 480px) {
+  .shell-main { width: calc(100% - 28px); }
+  .shell-hero { padding: 22px 18px; }
+  .shell-nav-item { padding: 9px 11px; font-size: 12.5px; }
+  .shell-account-list { gap: 16px; }
+  .shell-account-panel { padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loading-spinner { animation-duration: 1.5s !important; }
+}

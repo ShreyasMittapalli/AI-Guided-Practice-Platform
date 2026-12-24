@@ -12,6 +12,9 @@ const paths = {
   school: <><path d="m3 10 9-6 9 6M5 9v11h14V9M9 20v-6h6v6M2 20h20"/><path d="M12 8h.01"/></>,
   book: <><path d="M12 7c-3-2.5-6-3-9-2v13c3-1 6-.5 9 2 3-2.5 6-3 9-2V5c-3-1-6-.5-9 2ZM12 7v13"/><path d="m16 3 1-2 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/></>,
   phone: <><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10 18.5h4"/></>,
+  home: <><path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10M9 20v-6h6v6"/></>,
+  chart: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
+  logout: <><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></>,
 }
 export function Icon({ name, size = 20, className = '' }) {
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none"

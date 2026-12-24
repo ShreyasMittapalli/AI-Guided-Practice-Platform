@@ -1,6 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Icon, GoogleMark } from './Icons'
 import LearningArt from './LearningArt'
+import AppShell from './AppShell'
+
+let sessionRestorePromise
+function restoreSession() {
+  if (!sessionRestorePromise) {
+    sessionRestorePromise = fetch('/api/v1/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+    })
+      .then(response => (response.ok ? response.json() : null))
+      .catch(() => null)
+  }
+  return sessionRestorePromise
+}
 
 const roles = [
   { id: 'student', label: 'Student' },
@@ -45,8 +59,30 @@ function App() {
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [needsCurrentPassword, setNeedsCurrentPassword] = useState(false)
   const [accessToken, setAccessToken] = useState('')
+  const [user, setUser] = useState(null)
+  const [checkingSession, setCheckingSession] = useState(true)
+  const [signingOut, setSigningOut] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    restoreSession()
+      .then(body => {
+        if (cancelled || !body?.accessToken || !body?.user) return
+        setAccessToken(body.accessToken)
+        setUser(body.user)
+        if (body.user.mustChangePassword) {
+          setMustChangePassword(true)
+          setNeedsCurrentPassword(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingSession(false)
+      })
+    return () => { cancelled = true }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -69,7 +105,8 @@ function App() {
   }, [googleConfigReady, googleClientId, role, mustChangePassword])
 
   useEffect(() => {
-    if (role === 'student' || method !== 'google' || !googleClientId || mustChangePassword) return
+    if (checkingSession || user || role === 'student' || method !== 'google'
+        || !googleClientId || mustChangePassword) return
     let cancelled = false
     loadGoogleScript()
       .then(() => {
@@ -101,7 +138,7 @@ function App() {
         }
       })
     return () => { cancelled = true }
-  }, [role, method, googleClientId, mustChangePassword])
+  }, [role, method, googleClientId, mustChangePassword, checkingSession, user])
 
   function showNotice(message, tone = 'info') {
     setNotice(message)
@@ -120,7 +157,9 @@ function App() {
     setNewPassword('')
     setConfirmPassword('')
     setMustChangePassword(false)
+    setNeedsCurrentPassword(false)
     setAccessToken('')
+    setUser(null)
     setLoading(false)
   }
   async function signInWithPhone(event) {
@@ -140,6 +179,7 @@ function App() {
         return
       }
       setAccessToken(body.accessToken)
+      setUser(body.user)
       if (body.user?.mustChangePassword) {
         setMustChangePassword(true)
         showNotice('For your first sign-in, choose a new password.', 'info')
@@ -169,6 +209,7 @@ function App() {
         return
       }
       setAccessToken(body.accessToken)
+      setUser(body.user)
       setPassword('')
       showNotice(`Signed in as ${body.user.fullName} (${body.user.role.toLowerCase()}).`, 'success')
     } catch {
@@ -194,6 +235,7 @@ function App() {
         return
       }
       setAccessToken(body.accessToken)
+      setUser(body.user)
       if (body.user?.mustChangePassword) {
         setMustChangePassword(true)
         showNotice('For your first sign-in, choose a new password.', 'info')
@@ -235,7 +277,9 @@ function App() {
         return
       }
       setAccessToken(body.accessToken)
+      setUser(body.user)
       setMustChangePassword(false)
+      setNeedsCurrentPassword(false)
       setPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -246,6 +290,56 @@ function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  async function signOut() {
+    setSigningOut(true)
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' })
+    } catch {
+      // The local session is cleared even if the network request fails.
+    }
+    setUser(null)
+    setAccessToken('')
+    setMustChangePassword(false)
+    setNeedsCurrentPassword(false)
+    setRole('student')
+    setMethod('phone')
+    methodTouched.current = false
+    setPhone('')
+    setUsername('')
+    setPassword('')
+    setNewPassword('')
+    setConfirmPassword('')
+    setShowPassword(false)
+    setNotice('You have been signed out.', 'info')
+    setNoticeTone('info')
+    setHelpOpen(false)
+    setSigningOut(false)
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }
+
+  if (checkingSession) {
+    return <div className="app-shell">
+      <header className="site-header">
+        <div className="brand">
+          <div className="brand-mark"><Icon name="book" size={27}/></div>
+          <div><div className="brand-name">Guided Practice</div><div className="brand-caption">AI learning platform</div></div>
+        </div>
+      </header>
+      <main className="main-content">
+        <section className="session-loading" role="status" aria-live="polite">
+          <span className="loading-spinner" aria-hidden="true"/>
+          <strong>Checking your session</strong>
+          <span>Restoring your secure workspace…</span>
+        </section>
+      </main>
+      <footer className="site-footer"><span>Guided Practice</span><span className="footer-divider"/> <span>School learning workspace</span></footer>
+    </div>
+  }
+
+  if (user && accessToken && !mustChangePassword) {
+    return <AppShell user={user} onSignOut={signOut} signingOut={signingOut}/>
   }
 
   return <div className="app-shell">
@@ -287,6 +381,10 @@ function App() {
             {mustChangePassword ?
               <form key="change-password" className="sign-in-form" onSubmit={changePassword}>
                 <p className="form-hint">First sign-in: choose a new password different from the one you just used.</p>
+                {needsCurrentPassword && <>
+                  <label htmlFor="current-password">Current password</label>
+                  <div className="input-wrap"><Icon name="lock" size={19}/><input id="current-password" name="currentPassword" type={showPassword ? 'text' : 'password'} placeholder="Enter your temporary password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required/></div>
+                </>}
                 <label htmlFor="new-password">New password</label>
                 <div className="input-wrap"><Icon name="lock" size={19}/><input id="new-password" name="newPassword" type={showPassword ? 'text' : 'password'} placeholder="Enter a new password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required/>
                   <button className="icon-button" type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" size={19}/></button>
