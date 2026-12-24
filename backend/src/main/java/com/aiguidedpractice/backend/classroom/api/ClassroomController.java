@@ -23,7 +23,15 @@ public class ClassroomController {
     public record CreateClassroomRequest(String name) {
     }
 
+    public record UpdateClassroomRequest(String name) {
+    }
+
     public record EnrollRequest(String studentId) {
+    }
+
+    @GetMapping
+    public List<ClassroomService.ClassroomSummary> list(@AuthenticationPrincipal Jwt jwt) {
+        return classrooms.list(jwt.getSubject());
     }
 
     @PostMapping
@@ -31,6 +39,24 @@ public class ClassroomController {
     public Classroom create(@AuthenticationPrincipal Jwt jwt,
                             @RequestBody CreateClassroomRequest request) {
         return classrooms.create(jwt.getSubject(), request.name());
+    }
+
+    @GetMapping("/{id}")
+    public ClassroomService.ClassroomDetail detail(@AuthenticationPrincipal Jwt jwt,
+                                                   @PathVariable String id) {
+        return classrooms.detail(jwt.getSubject(), id);
+    }
+
+    @PatchMapping("/{id}")
+    public Classroom update(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                            @RequestBody UpdateClassroomRequest request) {
+        return classrooms.update(jwt.getSubject(), id, request.name());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
+        classrooms.delete(jwt.getSubject(), id);
     }
 
     @PostMapping("/{id}/students")
@@ -50,5 +76,12 @@ public class ClassroomController {
     @GetMapping("/{id}/students")
     public List<User> students(@AuthenticationPrincipal Jwt jwt, @PathVariable String id) {
         return classrooms.students(jwt.getSubject(), id);
+    }
+
+    @DeleteMapping("/{id}/students/{studentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unenroll(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                         @PathVariable String studentId) {
+        classrooms.unenroll(jwt.getSubject(), id, studentId);
     }
 }

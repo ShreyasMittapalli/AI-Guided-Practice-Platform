@@ -127,9 +127,39 @@ Start the backend with `mvn spring-boot:run` from the backend folder.
 Use `http://localhost:8080` as the base URL. Log in first and add the returned
 access token as `Authorization: Bearer <token>`.
 
+### List your classrooms
+
+GET `/api/v1/classrooms` with a teacher Bearer token. Returns classrooms owned by
+the signed-in teacher with each roster count.
+
 ### List Grade 7 students
 
 GET `/api/v1/classrooms/10000000-0000-4000-8000-000000000101/students`
+
+### Classroom detail, rename and delete
+
+GET `/api/v1/classrooms/10000000-0000-4000-8000-000000000101` returns the
+classroom roster with parent contact details.
+
+PATCH `/api/v1/classrooms/{id}` with a teacher Bearer token:
+
+```json
+{"name":"Grade 7 Advanced"}
+```
+
+DELETE `/api/v1/classrooms/{id}` deletes the classroom and its enrollments.
+Students remain in the teacher's student list.
+
+### Search your students
+
+GET `/api/v1/students` returns students created by the signed-in teacher or
+enrolled in their classrooms, with classrooms and parent contacts. Add
+`?q=asha` to filter by student name or username.
+
+### Remove a student from a classroom
+
+DELETE `/api/v1/classrooms/{id}/students/{studentId}` unenrolls the student.
+Only the teacher who owns the classroom can view or change its roster.
 
 ### Create a classroom
 

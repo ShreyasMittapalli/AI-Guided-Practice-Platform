@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Icon, GoogleMark } from './Icons'
 import LearningArt from './LearningArt'
 import AppShell from './AppShell'
+import { setApiToken, setAuthHandlers } from './api'
 
 let sessionRestorePromise
 function restoreSession() {
@@ -66,12 +67,50 @@ function App() {
   const [signingOut, setSigningOut] = useState(false)
   const [loading, setLoading] = useState(false)
 
+  function applyAccessToken(token) {
+    setApiToken(token || '')
+    setAccessToken(token || '')
+  }
+
+  useEffect(() => {
+    setAuthHandlers({
+      onTokenRefreshed: body => {
+        applyAccessToken(body.accessToken)
+        if (body.user) {
+          setUser(body.user)
+          if (!body.user.mustChangePassword) setMustChangePassword(false)
+        }
+      },
+      onSessionExpired: () => {
+        applyAccessToken('')
+        setUser(null)
+        setMustChangePassword(false)
+        setNeedsCurrentPassword(false)
+        setRole('student')
+        setMethod('phone')
+        methodTouched.current = false
+        setPhone('')
+        setUsername('')
+        setPassword('')
+        setNewPassword('')
+        setConfirmPassword('')
+        setShowPassword(false)
+        setNotice('Your session expired. Please sign in again.')
+        setNoticeTone('error')
+        setHelpOpen(false)
+        setSigningOut(false)
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      },
+    })
+    return () => setAuthHandlers({})
+  }, [])
+
   useEffect(() => {
     let cancelled = false
     restoreSession()
       .then(body => {
         if (cancelled || !body?.accessToken || !body?.user) return
-        setAccessToken(body.accessToken)
+        applyAccessToken(body.accessToken)
         setUser(body.user)
         if (body.user.mustChangePassword) {
           setMustChangePassword(true)
@@ -158,7 +197,7 @@ function App() {
     setConfirmPassword('')
     setMustChangePassword(false)
     setNeedsCurrentPassword(false)
-    setAccessToken('')
+    applyAccessToken('')
     setUser(null)
     setLoading(false)
   }
@@ -178,7 +217,7 @@ function App() {
         showNotice(body?.detail || 'Unable to sign in. Check your phone number and password.', 'error')
         return
       }
-      setAccessToken(body.accessToken)
+      applyAccessToken(body.accessToken)
       setUser(body.user)
       if (body.user?.mustChangePassword) {
         setMustChangePassword(true)
@@ -208,7 +247,7 @@ function App() {
         showNotice(body?.detail || 'Unable to sign in with Google. Please try again.', 'error')
         return
       }
-      setAccessToken(body.accessToken)
+      applyAccessToken(body.accessToken)
       setUser(body.user)
       setPassword('')
       showNotice(`Signed in as ${body.user.fullName} (${body.user.role.toLowerCase()}).`, 'success')
@@ -234,7 +273,7 @@ function App() {
         showNotice(body?.detail || 'Unable to sign in. Check your username and password.', 'error')
         return
       }
-      setAccessToken(body.accessToken)
+      applyAccessToken(body.accessToken)
       setUser(body.user)
       if (body.user?.mustChangePassword) {
         setMustChangePassword(true)
@@ -276,7 +315,7 @@ function App() {
         showNotice(body?.detail || 'Unable to change password. Please try again.', 'error')
         return
       }
-      setAccessToken(body.accessToken)
+      applyAccessToken(body.accessToken)
       setUser(body.user)
       setMustChangePassword(false)
       setNeedsCurrentPassword(false)
@@ -300,7 +339,7 @@ function App() {
       // The local session is cleared even if the network request fails.
     }
     setUser(null)
-    setAccessToken('')
+    applyAccessToken('')
     setMustChangePassword(false)
     setNeedsCurrentPassword(false)
     setRole('student')

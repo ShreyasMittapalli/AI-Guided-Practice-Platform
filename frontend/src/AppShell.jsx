@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from './Icons'
+import { TeacherClassrooms, TeacherStudents } from './TeacherWorkspace'
 
 const ROLE_CONFIG = {
   STUDENT: {
@@ -201,7 +202,11 @@ export default function AppShell({ user, onSignOut, signingOut }) {
       <section className="shell-content" aria-live="polite">
         {activePage === 'overview'
           ? <Overview user={user} config={config} onNavigate={navigate}/>
-          : <PlaceholderSection section={activeSection} config={config} onBack={() => navigate('overview')}/>}
+          : activePage === 'classrooms' && user.role === 'TEACHER'
+            ? <TeacherClassrooms onNavigate={navigate}/>
+            : activePage === 'students' && user.role === 'TEACHER'
+              ? <TeacherStudents onNavigate={navigate}/>
+              : <PlaceholderSection section={activeSection} config={config} onBack={() => navigate('overview')}/>}
       </section>
     </main>
 
