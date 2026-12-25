@@ -8,5 +8,20 @@ services:
     volumes:
       - mongodb_data:/data/db
 
+  tutor:
+    profiles: ["tutor"]
+    build: ../tutor-service
+    image: practice-tutor:phase2
+    environment:
+      TUTOR_INTERNAL_KEY: ${TUTOR_INTERNAL_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; assert os.getenv('TUTOR_INTERNAL_KEY'); urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 8s
+      retries: 3
+
 volumes:
   mongodb_data:

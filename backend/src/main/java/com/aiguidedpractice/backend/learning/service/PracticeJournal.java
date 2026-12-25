@@ -38,6 +38,16 @@ public class PracticeJournal {
         return mongo.find(scope(student, task, attempt, question).with(Sort.by("sequence")), Turn.class);
     }
 
+    public List<Turn> recent(String student, String task, int attempt, String question) {
+        return mongo.find(scope(student, task, attempt, question)
+                .with(Sort.by(Sort.Direction.DESC, "sequence")).limit(10), Turn.class);
+    }
+
+    public Turn lastMiss(String student, String task, int attempt, String question) {
+        return mongo.findOne(scope(student, task, attempt, question).addCriteria(where("correct").is(false))
+                .with(Sort.by(Sort.Direction.DESC, "sequence")), Turn.class);
+    }
+
     public Turn latest(String student, String task, int attempt, String question) {
         return mongo.findOne(scope(student, task, attempt, question)
                 .with(Sort.by(Sort.Direction.DESC, "sequence")), Turn.class);

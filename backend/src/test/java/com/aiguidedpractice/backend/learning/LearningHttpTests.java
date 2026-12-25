@@ -65,6 +65,20 @@ class LearningHttpTests {
                 "mongodb://localhost:27018/" + DATABASE + "?replicaSet=rs0&directConnection=true");
     }
 
+    @Autowired com.aiguidedpractice.backend.tutor.service.TutorClient tutorClient;
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TEST_TUTOR_HTTP", matches = "true")
+    void pythonTutorReturnsStreamedGuidance() {
+        var question = new com.aiguidedpractice.backend.learning.domain.Question("demo",
+                com.aiguidedpractice.backend.learning.domain.QuestionType.SHORT_ANSWER,
+                "What is two plus two?", List.of(), "4", null, null);
+        var context = new com.aiguidedpractice.backend.tutor.service.TutorClient.Context("3", List.of(
+                new com.aiguidedpractice.backend.tutor.service.TutorClient.Exchange("3", "Try counting.")));
+        assertThat(tutorClient.reply(question, "I'm ready", 2, true, context))
+                .isEqualTo("Try your idea in the answer field and choose Check again.");
+    }
+
     @Autowired AuthService auth;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired RefreshTokenRepository refreshTokens;

@@ -7,6 +7,10 @@ import com.aiguidedpractice.backend.learning.service.TaskException;
 import com.aiguidedpractice.backend.tutor.domain.TutorSession;
 import com.aiguidedpractice.backend.tutor.repo.TutorSessionRepository;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.data.mongodb.MongoTransactionManager;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -21,7 +25,11 @@ public class TutorService {
     private final TutorSessionRepository sessions;
     private final TutorClient client;
 
-    public TutorService(PracticeJournal journal, TutorSessionRepository sessions, TutorClient client) {
+    private final TransactionTemplate transactions;
+
+    public TutorService(PracticeJournal journal, TutorSessionRepository sessions, TutorClient client,
+                        MongoTransactionManager manager) {
+        transactions = new TransactionTemplate(manager);
         this.journal = journal;
         this.sessions = sessions;
         this.client = client;
@@ -67,7 +75,6 @@ public class TutorService {
         }
     }
 
-    @Transactional
     public Turn append(String student, String task, int attempt, Question q, String requestId,
                        String text, Boolean correct) {
         boolean chat = correct == null;
@@ -90,19 +97,51 @@ public class TutorService {
         if (chat && (first || (session != null && session.status() != ACTIVE)))
             throw new TaskException(INVALID, "Check an incorrect answer before asking for help");
         boolean solved = Boolean.TRUE.equals(correct);
-        Instant now = Instant.now();
+        if (session != null && session.status() != ACTIVE)
+            throw new TaskException(INVALID, "This conversation has ended");
+        int sequence = last == null ? 1 : last.sequence() + 1;
+        // Do not hold a database transaction while waiting for the tutor.
+        String reply = null;
+        if (!solved) {
+            var history = new ArrayList<TutorClient.Exchange>();
+            if (!first) {
+                for (Turn turn : journal.recent(student, task, attempt, q.id())) {
+                    if (turn.tutorText() != null)
+                        history.add(new TutorClient.Exchange(turn.studentText(), turn.tutorText()));
+                }
+                Collections.reverse(history);
+            }
+            String wrong = chat ? journal.lastMiss(student, task, attempt, q.id()).studentText() : text.strip();
+            reply = client.reply(q, text.strip(), first ? 1 : sequence, chat,
+                    new TutorClient.Context(wrong, history));
+        }
+        var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
+                sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply, correct, Instant.now(), null);
+        return transactions.execute(status -> persist(pending, last));
+    }
+
+    private Turn persist(Turn pending, Turn last) {
+        String student = pending.studentId();
+        String task = pending.taskId();
+        int attempt = pending.attemptNumber();
+        String question = pending.questionId();
+        Turn current = journal.latest(student, task, attempt, question);
+        if (!java.util.Objects.equals(current, last))
+            throw new TaskException(INVALID, "The conversation changed. Reopen the practice set.");
+        var session = find(student, task, attempt, question);
+        boolean solved = Boolean.TRUE.equals(pending.correct());
+        boolean first = last == null || Boolean.TRUE.equals(last.correct());
+        Instant now = pending.createdAt();
         if (session == null && (!solved || !first)) {
-            session = create(student, task, attempt, q.id(), first ? now : last.createdAt());
+            session = create(student, task, attempt, question, first ? now : last.createdAt());
         }
         if (session != null) {
             if (session.status() != ACTIVE)
                 throw new TaskException(INVALID, "This conversation has ended");
             sessions.save(session.transition(solved ? SOLVED : ACTIVE, now));
         }
-        int sequence = last == null ? 1 : last.sequence() + 1;
-        String reply = solved ? null : client.reply(q, text.strip(), first ? 1 : sequence, chat);
-        return journal.insert(new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
-                sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply, correct, now,
-                session == null ? null : session.id()));
+        return journal.insert(new Turn(pending.id(), student, task, attempt, question, pending.sequence(),
+                pending.requestId(), pending.kind(), pending.studentText(), pending.tutorText(),
+                pending.correct(), now, session == null ? null : session.id()));
     }
 }

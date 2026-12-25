@@ -944,7 +944,7 @@ Behavior:
 
 ### Guided practice and MongoDB
 
-Phase 1 uses a local, synchronous tutor. StudentPracticeService checks enrollment, task access and grading. TutorService manages session state and request replay. LocalTutorClient implements TutorClient for offline prompts. PracticeJournal reads and inserts turns only. A future remote client will need separate transactions before and after the network call.
+Phase 2 uses a stateless Python FastAPI service with Pydantic AI TestModel. See [tutor setup](../tutor-service/README.md). StudentPracticeService checks access and grades answers. TutorService orchestrates replies outside the MongoDB transaction, then verifies the previous turn and writes the session and turn atomically. HttpTutorClient buffers the internal NDJSON response and returns one complete answer to React. LocalTutorClient provides fallback prompts. PracticeJournal handles storage only.
 
 A wrong check creates an ACTIVE session and stores its first hint in the same MongoDB transaction. The check response includes turn.sessionId. A correct retry marks the session SOLVED. Finishing the set closes any remaining ACTIVE sessions as CLOSED. Both terminal states preserve history. Correct first tries create only a check record.
 
@@ -1552,7 +1552,7 @@ git log --oneline -5
 
 ### 10.1 Backend test suite
 
-Last verified result: **45 tests, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
+Last verified result: **46 tests with TEST_TUTOR_HTTP=true, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
 
 | Test class | Tests | Coverage |
 |---|---:|---|
@@ -1699,7 +1699,7 @@ Test infrastructure:
 - [ ] Create `backend/.env` with a 32+ byte `JWT_SECRET`.
 - [ ] Run seed order: `seed-demo.ps1` → `seed-learning.ps1` → optional `seed-net-questions.ps1` → `seed-auth.ps1`.
 - [ ] Run backend (`cd backend; mvn spring-boot:run`) and frontend (`cd frontend; npm run dev`).
-- [ ] Verify `mvn test` (45 tests) and `npm run build`.
+- [ ] Verify `mvn test` (46 tests with TEST_TUTOR_HTTP=true) and `npm run build`.
 - [ ] Review §11 for known limitations before changing student access or attempt behavior.
 - [ ] Keep `docs/IMPLEMENTATION.md` updated as the implementation evolves.
 

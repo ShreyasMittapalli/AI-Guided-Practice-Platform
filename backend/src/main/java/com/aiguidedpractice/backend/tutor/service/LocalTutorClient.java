@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 public class LocalTutorClient implements TutorClient {
     // Offline coaching only. Never use the explanation as a hint.
     @Override
-    public String reply(Question q, String text, int step, boolean chat) {
+    public String reply(Question q, String text, int step, boolean chat, Context context) {
         String clue = q.hint();
         boolean hasHint = clue != null && !clue.isBlank()
                 && !clue.toLowerCase(java.util.Locale.ROOT).contains(q.correctAnswer().strip().toLowerCase(java.util.Locale.ROOT));
