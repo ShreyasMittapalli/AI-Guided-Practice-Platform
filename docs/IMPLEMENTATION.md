@@ -944,7 +944,7 @@ Behavior:
 
 ### Guided practice and MongoDB
 
-Phase 2 uses a stateless Python FastAPI service with Pydantic AI TestModel. See [tutor setup](../tutor-service/README.md). StudentPracticeService checks access and grades answers. TutorService orchestrates replies outside the MongoDB transaction, then verifies the previous turn and writes the session and turn atomically. HttpTutorClient buffers the internal NDJSON response and returns one complete answer to React. LocalTutorClient provides fallback prompts. PracticeJournal handles storage only.
+Phase 3 uses a stateless Python FastAPI service with Pydantic AI TestModel. See [tutor setup](../tutor-service/README.md). StudentPracticeService checks access and grades answers. TutorService orchestrates replies outside the MongoDB transaction, then verifies the previous turn and writes the session and turn atomically. HttpTutorClient reads NDJSON incrementally and relays chat deltas over server-sent events. Initial answer checks still return JSON. LocalTutorClient provides fallback prompts. PracticeJournal handles storage only.
 
 A wrong check creates an ACTIVE session and stores its first hint in the same MongoDB transaction. The check response includes turn.sessionId. A correct retry marks the session SOLVED. Finishing the set closes any remaining ACTIVE sessions as CLOSED. Both terminal states preserve history. Correct first tries create only a check record.
 
@@ -956,6 +956,15 @@ A wrong check creates an ACTIVE session and stores its first hint in the same Mo
 
 MongoDB enforces one tutorSessions entry per studentId, taskId, attemptNumber and questionId. Turn history uses those same fields to include older entries without sessionId. The panel resumes legacy unfinished chats on first send. Earlier completed sets are left unchanged.
 
+
+#### Streaming chat
+
+React posts `{clientTurnId, text}` to `/api/v1/tutor-sessions/{id}/turns/stream` using authenticated fetch. Keep buffering off in any reverse proxy. The original JSON turns endpoint remains available.
+
+- Each delta contains a text fragment. The done event contains the full saved turn, replacing the draft bubble. The client restores the message on interruption and reuses the same ID on retry.
+- Java can fall back to local guidance before the first delta. After a partial reply, a failed stream emits an error and the incomplete exchange is discarded. If the browser disconnects, Java continues processing the upstream reply.
+- The streaming route uses one servlet thread per stream, capped at 100 with one stream per student/session per JVM. A concurrent stream returns 409 and capacity exhaustion returns 503. This is a per-instance limit.
+- Run `node --test tutorStream.test.js` from frontend. With TEST_TUTOR_HTTP=true the Maven suite checks actual HTTP delivery before persistence and replay.
 
 A wrong check opens the tutor automatically. The local tutor uses teacher hints and rule-based prompts. No model service or API key is required. The student can chat, retry, or advance with the last checked answer. The completed score uses the last submitted answer per question. Full explanations remain available in the completed review.
 
@@ -1552,7 +1561,7 @@ git log --oneline -5
 
 ### 10.1 Backend test suite
 
-Last verified result: **46 tests with TEST_TUTOR_HTTP=true, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
+Last verified result: **47 tests with TEST_TUTOR_HTTP=true, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
 
 | Test class | Tests | Coverage |
 |---|---:|---|
@@ -1699,7 +1708,7 @@ Test infrastructure:
 - [ ] Create `backend/.env` with a 32+ byte `JWT_SECRET`.
 - [ ] Run seed order: `seed-demo.ps1` → `seed-learning.ps1` → optional `seed-net-questions.ps1` → `seed-auth.ps1`.
 - [ ] Run backend (`cd backend; mvn spring-boot:run`) and frontend (`cd frontend; npm run dev`).
-- [ ] Verify `mvn test` (46 tests with TEST_TUTOR_HTTP=true) and `npm run build`.
+- [ ] Verify `mvn test` (47 tests with TEST_TUTOR_HTTP=true) and `npm run build`.
 - [ ] Review §11 for known limitations before changing student access or attempt behavior.
 - [ ] Keep `docs/IMPLEMENTATION.md` updated as the implementation evolves.
 

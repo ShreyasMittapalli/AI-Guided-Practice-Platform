@@ -1,17 +1,15 @@
 package com.aiguidedpractice.backend.tutor.service;
 
+import java.util.function.Consumer;
 import com.aiguidedpractice.backend.learning.domain.Question;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.net.HttpURLConnection;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Primary;
@@ -21,7 +19,6 @@ import org.springframework.stereotype.Component;
 @Primary
 public class HttpTutorClient implements TutorClient {
     private static final org.slf4j.Logger log = LoggerFactory.getLogger(HttpTutorClient.class);
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final ObjectMapper mapper;
     private final LocalTutorClient fallback;
     private final URI endpoint;
@@ -41,37 +38,53 @@ public class HttpTutorClient implements TutorClient {
 
     @Override
     public String reply(Question q, String text, int step, boolean chat, Context context) {
-        if (!key.isBlank()) {
-            try {
-                var body = new Request(q.prompt(), q.correctAnswer(), context.wrongAnswer(), text,
-                        q.hint() == null || q.hint().isBlank() ? null : q.hint(), q.options(), context.history(), chat);
-                var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(15))
-                        .header("Content-Type", "application/json").header("X-Internal-Key", key)
-                        .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
-                var response = http.sendAsync(request, HttpResponse.BodyHandlers.ofString())
-                        .get(16, TimeUnit.SECONDS);
-                if (response.statusCode() == 200) return decode(response.body());
-                log.warn("Tutor HTTP status {}. Using local guidance.", response.statusCode());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (IOException | ExecutionException | TimeoutException e) {
-                log.warn("Tutor unavailable. Using local guidance.");
-            }
-        }
-        return fallback.reply(q, text, step, chat, context);
+        return stream(q, text, step, chat, context, ignored -> {});
     }
 
-    String decode(String stream) throws IOException {
+    @Override
+    public String stream(Question q, String text, int step, boolean chat, Context context,
+                         Consumer<String> onDelta) {
+        if (key.isBlank()) return fallback.stream(q, text, step, chat, context, onDelta);
         var reply = new StringBuilder();
-        for (var line : stream.lines().toList()) {
-            if (line.isBlank()) continue;
-            var event = mapper.readTree(line);
-            String type = event.path("type").asText();
-            if ("done".equals(type) && !reply.toString().isBlank()) return reply.toString();
-            if (!"delta".equals(type) || !event.path("text").isTextual())
-                throw new IOException("Invalid tutor event");
-            reply.append(event.get("text").asText());
+        HttpURLConnection connection = null;
+        try {
+            var body = new Request(q.prompt(), q.correctAnswer(), context.wrongAnswer(), text,
+                    q.hint() == null || q.hint().isBlank() ? null : q.hint(), q.options(), context.history(), chat);
+            connection = (HttpURLConnection) endpoint.toURL().openConnection();
+            connection.setConnectTimeout(2000);
+            connection.setReadTimeout(15000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("X-Internal-Key", key);
+            try (var out = connection.getOutputStream()) {
+                mapper.writeValue(out, body);
+            }
+            if (connection.getResponseCode() != 200) throw new IOException("Tutor unavailable");
+            try (var lines = new BufferedReader(new InputStreamReader(
+                    connection.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = lines.readLine()) != null) {
+                    if (line.isBlank()) continue;
+                    var event = mapper.readTree(line);
+                    String type = event.path("type").asText();
+                    if ("done".equals(type) && !reply.toString().isBlank()) return reply.toString();
+                    if (!"delta".equals(type) || !event.path("text").isTextual())
+                        throw new IOException("Invalid tutor event");
+                    String part = event.get("text").asText();
+                    reply.append(part);
+                    onDelta.accept(part);
+                }
+                throw new IOException("Incomplete tutor stream");
+            }
+        } catch (IOException e) {
+            // A second answer must never be appended to a partially displayed one.
+            if (!reply.isEmpty()) throw new java.io.UncheckedIOException(e);
+            log.warn("Tutor unavailable. Using local guidance.");
+            return fallback.stream(q, text, step, chat, context, onDelta);
+        } finally {
+            if (connection != null) connection.disconnect();
         }
-        throw new IOException("Incomplete tutor stream");
     }
 }

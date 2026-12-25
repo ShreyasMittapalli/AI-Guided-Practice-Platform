@@ -1,4 +1,4 @@
-# Practice tutor • Phase 2
+# Practice tutor • Phase 3
 
 The tutor uses Python 3.12, FastAPI and Pydantic AI TestModel. Responses are deterministic. No provider account, billing, solver, or database connection is involved. The model's usage numbers are simulated.
 
@@ -19,7 +19,7 @@ The existing MongoDB replica set must be running. Restart Spring after changing 
 
 ## Contract
 
-Spring sends POST /internal/tutor/stream with X-Internal-Key to the loopback endpoint. TUTOR_URL overrides the full URL. Only configure a trusted internal destination. The payload contains question, answerKey, wrongAnswer, message, chat, hint, options and up to ten previous student/tutor pairs. Avoid personal information in free text. Python returns newline-delimited JSON delta events followed by done or error. Spring buffers the complete reply. React continues to receive the existing JSON turn. Browser streaming is deferred.
+Spring sends POST /internal/tutor/stream with X-Internal-Key to the loopback endpoint. TUTOR_URL overrides the full URL. Only configure a trusted internal destination. The payload contains question, answerKey, wrongAnswer, message, chat, hint, options and up to ten previous student/tutor pairs. Avoid personal information in free text. Python returns newline-delimited JSON delta events followed by done or error. Spring relays chat fragments to React over POST /api/v1/tutor-sessions/{id}/turns/stream. TestModel chat output is paced for demonstration. The initial check and legacy JSON endpoints still return complete responses.
 
 ## Tests
 
@@ -36,4 +36,4 @@ mvn test
 Remove-Item Env:TEST_TUTOR_HTTP
 ```
 
-The live Java test requires the container and shared key. It checks a response that differs from the fallback. Ordinary Maven runs skip this one test.
+The live Java test requires the container and shared key. It checks a response that differs from the fallback. Ordinary Maven runs skip the two live integration tests.

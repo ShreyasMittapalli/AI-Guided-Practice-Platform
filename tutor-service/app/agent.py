@@ -1,3 +1,5 @@
+import asyncio
+import re
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelRequest, ModelResponse, UserPromptPart, TextPart
 from pydantic_ai.models.test import TestModel
@@ -40,9 +42,13 @@ async def events(req: TutorRequest):
         history.extend([ModelRequest(parts=[UserPromptPart(exchange.student)]),
                         ModelResponse(parts=[TextPart(exchange.tutor)])])
     async with agent.run_stream(req.message, message_history=history) as result:
-        async for part in result.stream_text(delta=True):
-            if part:
-                yield {"type": "delta", "text": part}
+        async for part in result.stream_text(delta=True, debounce_by=None):
+            # TestModel can emit a whole answer at once. Pace only simulated chat.
+            for piece in re.findall(r"\s+|\S+\s*", part) if req.chat else [part]:
+                if piece:
+                    if req.chat:
+                        await asyncio.sleep(0.055)
+                    yield {"type": "delta", "text": piece}
         usage = result.usage
         yield {"type": "done", "inputTokens": usage.input_tokens,
                "outputTokens": usage.output_tokens, "usedSolver": False}

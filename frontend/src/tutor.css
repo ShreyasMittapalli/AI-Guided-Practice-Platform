@@ -20,3 +20,11 @@
   .tutor-log { max-height:230px }
   .tutor { padding:14px }
 }
+
+.tutor-typing { display:inline-flex; align-items:center; gap:4px; margin-inline:5px; height:1em; vertical-align:middle }
+.tutor-typing i { width:6px; height:6px; border-radius:50%; background:#d4c5ff; animation:tutor-pulse 1s ease-in-out infinite }
+.tutor-typing i:nth-child(2) { animation-delay:.15s }
+.tutor-typing i:nth-child(3) { animation-delay:.3s }
+@keyframes tutor-pulse { 0%,60%,100% { opacity:.45 } 30% { opacity:1; transform:translateY(-3px) } }
+.tutor-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+@media (prefers-reduced-motion:reduce) { .tutor-typing i { animation:none } }

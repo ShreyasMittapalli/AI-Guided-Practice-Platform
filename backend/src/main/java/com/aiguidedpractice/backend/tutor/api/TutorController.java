@@ -1,5 +1,13 @@
 package com.aiguidedpractice.backend.tutor.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import com.aiguidedpractice.backend.learning.service.PracticeJournal.Turn;
 import com.aiguidedpractice.backend.learning.service.StudentPracticeService;
 import com.aiguidedpractice.backend.tutor.service.TutorService.Conversation;
@@ -12,7 +20,12 @@ import org.springframework.web.bind.annotation.*;
 public class TutorController {
     private final StudentPracticeService practice;
 
-    public TutorController(StudentPracticeService practice) {
+    private final ObjectMapper mapper;
+    private final Set<String> active = ConcurrentHashMap.newKeySet();
+    private final Semaphore capacity = new Semaphore(100);
+
+    public TutorController(StudentPracticeService practice, ObjectMapper mapper) {
+        this.mapper = mapper;
         this.practice = practice;
     }
 
@@ -33,5 +46,61 @@ public class TutorController {
     @PostMapping("/tutor-sessions/{id}/turns")
     public Turn send(@AuthenticationPrincipal Jwt jwt, @PathVariable String id, @RequestBody Message message) {
         return practice.sendTurn(jwt.getSubject(), id, message.clientTurnId(), message.text());
+    }
+
+    // Synchronous servlet streaming on Java 19. Keep the worker count bounded.
+    @PostMapping("/tutor-sessions/{id}/turns/stream")
+    public void stream(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                       @RequestBody Message message, HttpServletResponse response) {
+        String scope = jwt.getSubject() + "/" + id;
+        if (!active.add(scope)) {
+            response.setStatus(409);
+            return;
+        }
+        try {
+            if (!capacity.tryAcquire()) {
+                response.setStatus(503);
+                return;
+            }
+            var events = new Events(response);
+            try {
+                Turn saved = practice.streamTurn(jwt.getSubject(), id, message.clientTurnId(), message.text(),
+                        part -> events.send("delta", Map.of("text", part)));
+                events.send("done", saved);
+            } catch (RuntimeException failure) {
+                if (!response.isCommitted()) throw failure;
+                events.send("error", Map.of("detail", "Reply interrupted. Please retry."));
+            } finally {
+                capacity.release();
+            }
+        } finally {
+            active.remove(scope);
+        }
+    }
+
+    private final class Events {
+        private final HttpServletResponse response;
+        private boolean disconnected;
+
+        Events(HttpServletResponse response) {
+            this.response = response;
+        }
+
+        void send(String name, Object data) {
+            if (disconnected) return;
+            try {
+                if (!response.isCommitted()) {
+                    response.setContentType("text/event-stream;charset=UTF-8");
+                    response.setHeader("Cache-Control", "no-store, no-transform");
+                    response.setHeader("X-Accel-Buffering", "no");
+                }
+                String frame = "event: " + name + "\ndata: " + mapper.writeValueAsString(data) + "\n\n";
+                response.getOutputStream().write(frame.getBytes(StandardCharsets.UTF_8));
+                response.flushBuffer();
+            } catch (IOException | IllegalStateException gone) {
+                // Finish consuming and saving the reply even when the tab goes away.
+                disconnected = true;
+            }
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.aiguidedpractice.backend.tutor.service;
 
+import java.util.function.Consumer;
 import com.aiguidedpractice.backend.learning.domain.Question;
 import com.aiguidedpractice.backend.learning.service.PracticeJournal;
 import com.aiguidedpractice.backend.learning.service.PracticeJournal.Turn;
@@ -77,6 +78,11 @@ public class TutorService {
 
     public Turn append(String student, String task, int attempt, Question q, String requestId,
                        String text, Boolean correct) {
+        return append(student, task, attempt, q, requestId, text, correct, ignored -> {});
+    }
+
+    public Turn append(String student, String task, int attempt, Question q, String requestId,
+                       String text, Boolean correct, Consumer<String> onDelta) {
         boolean chat = correct == null;
         if (text == null || text.isBlank() || text.length() > (chat ? 1000 : 10000))
             throw new TaskException(INVALID, "Enter a message or answer within the length limit");
@@ -88,6 +94,7 @@ public class TutorService {
             if (replay.attemptNumber() != attempt || !replay.questionId().equals(q.id())
                     || !replay.studentText().equals(text.strip()) || chat != "CHAT".equals(replay.kind()))
                 throw new TaskException(INVALID, "Request ID already used");
+            if (replay.tutorText() != null) onDelta.accept(replay.tutorText());
             return replay;
         }
 
@@ -112,8 +119,8 @@ public class TutorService {
                 Collections.reverse(history);
             }
             String wrong = chat ? journal.lastMiss(student, task, attempt, q.id()).studentText() : text.strip();
-            reply = client.reply(q, text.strip(), first ? 1 : sequence, chat,
-                    new TutorClient.Context(wrong, history));
+            reply = client.stream(q, text.strip(), first ? 1 : sequence, chat,
+                    new TutorClient.Context(wrong, history), onDelta);
         }
         var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
                 sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply, correct, Instant.now(), null);

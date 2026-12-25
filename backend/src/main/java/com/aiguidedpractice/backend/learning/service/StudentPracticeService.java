@@ -1,5 +1,6 @@
 package com.aiguidedpractice.backend.learning.service;
 
+import java.util.function.Consumer;
 import com.aiguidedpractice.backend.tutor.service.TutorService;
 import com.aiguidedpractice.backend.tutor.domain.TutorSession;
 import org.springframework.transaction.annotation.Transactional;
@@ -171,11 +172,16 @@ public class StudentPracticeService {
 
     public PracticeJournal.Turn chat(String student, String taskId, String questionId,
                                      String requestId, String text, Integer attemptNumber) {
+        return chat(student, taskId, questionId, requestId, text, attemptNumber, ignored -> {});
+    }
+
+    private PracticeJournal.Turn chat(String student, String taskId, String questionId,
+                                      String requestId, String text, Integer attemptNumber, Consumer<String> delta) {
         people.requireStudent(student);
         Question q = requireAccessibleQuestion(student, taskId, questionId);
         if (attemptNumber == null) throw new TaskException(INVALID, "Attempt number required");
         return tutor.append(student, taskId, currentRun(student, taskId, attemptNumber),
-                q, requestId, text, null);
+                q, requestId, text, null, delta);
     }
 
     private int nextAttempt(String student, String task) {
@@ -203,8 +209,13 @@ public class StudentPracticeService {
     }
 
     public PracticeJournal.Turn sendTurn(String student, String sessionId, String requestId, String text) {
+        return streamTurn(student, sessionId, requestId, text, ignored -> {});
+    }
+
+    public PracticeJournal.Turn streamTurn(String student, String sessionId, String requestId,
+                                           String text, Consumer<String> delta) {
         TutorSession session = tutor.owned(student, sessionId);
-        return chat(student, session.taskId(), session.questionId(), requestId, text, session.attemptNumber());
+        return chat(student, session.taskId(), session.questionId(), requestId, text, session.attemptNumber(), delta);
     }
 
     private Question requireAccessibleQuestion(String student, String taskId, String questionId) {

@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { apiJson } from './api'
+import { streamTurn } from './tutorStream'
 import './tutor.css'
 
 export default function TutorPanel({ taskId, questionId, attemptNumber, turns, solved, busy, setSending, onTurn }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [open, setOpen] = useState(true)
+  const [live, setLive] = useState(null)
+  const controller = useRef(null)
+  useEffect(() => () => controller.current?.abort(), [])
   const log = useRef(null)
   const pending = useRef(null)
   const last = turns.at(-1)
@@ -21,9 +25,18 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
     }
   }, [open, last.id])
 
+  useEffect(() => {
+    if (live && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [live])
+
   async function send(text) {
     text = text.trim()
-    if (busy || solved || !text) return
+    if (busy || solved || !text || controller.current) return
+    const request = new AbortController()
+    controller.current = request
+    const timeout = setTimeout(() => request.abort(), 30000)
+    setLive({ text, reply: '' })
+    setDraft('')
     setSending(true)
     setError('')
     if (pending.current?.text !== text) {
@@ -38,15 +51,19 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
         const { session } = await apiJson(path, { method: 'POST', body: { attemptNumber } })
         sessionId = session.id
       }
-      const reply = await apiJson('/api/v1/tutor-sessions/' + encodeURIComponent(sessionId) + '/turns',
-        { method: 'POST', body: pending.current })
+      const reply = await streamTurn(sessionId, pending.current, request.signal, part => {
+        setLive(prev => prev && { ...prev, reply: prev.reply + part })
+      })
       pending.current = null
       onTurn(reply)
       setDraft('')
     } catch (err) {
       setDraft(text)
-      setError(err.message || 'Message failed. Try sending again.')
+      setError(request.signal.aborted ? 'Reply timed out. Please retry.' : err.message || 'Message failed. Try sending again.')
     } finally {
+      clearTimeout(timeout)
+      controller.current = null
+      setLive(null)
       setSending(false)
     }
   }
@@ -61,7 +78,14 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
           <p className="tutor-mine"><b>{turn.kind === 'CHECK' ? 'Your answer' : 'You'}</b>{turn.studentText}</p>
           {turn.tutorText && <p><b>Tutor</b>{turn.tutorText}</p>}
         </React.Fragment>)}
+        {live && <>
+          <p className="tutor-mine"><b>You</b>{live.text}</p>
+          <p aria-live="off"><b>Tutor</b>{live.reply}
+            <span className="tutor-typing" aria-hidden="true"><i/><i/><i/></span>
+          </p>
+        </>}
       </div>
+      {live && <span className="tutor-status" role="status">Tutor is typing…</span>}
       {solved ? <p className="tutor-done">✓ Solved • Your conversation is saved.</p> : <>
         <div className="tutor-tools">
           {['Repeat hint', "I'm ready"].map(label => <button type="button" key={label}
@@ -70,7 +94,7 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
         <form onSubmit={event => { event.preventDefault(); send(draft) }}>
           <input aria-label="Message tutor" placeholder="Share your thinking…" maxLength={1000}
             value={draft} onChange={event => setDraft(event.target.value)} disabled={busy}/>
-          <button className="tw-primary-button" disabled={busy || !draft.trim()}>Send</button>
+          <button className="tw-primary-button" disabled={busy || !draft.trim()}>{live ? 'Typing…' : 'Send'}</button>
         </form>
         {error && <p role="alert">{error}</p>}
         <small>Guided prompts · Chat saved with this attempt</small>

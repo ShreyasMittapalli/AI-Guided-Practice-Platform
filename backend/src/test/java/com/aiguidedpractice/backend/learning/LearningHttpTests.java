@@ -46,7 +46,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 class LearningHttpTests {
     private static final String DATABASE = "practice_test_" + UUID.randomUUID().toString().replace("-", "");
@@ -631,6 +631,84 @@ class LearningHttpTests {
         mvc.perform(get("/api/v1/student/tasks").header("Authorization", studentBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @org.springframework.boot.test.web.server.LocalServerPort
+    int port;
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "TEST_TUTOR_HTTP", matches = "true")
+    void streamsBeforeCommitAndReplaysSavedTurn() throws Exception {
+        String teacherBearer = teacherBearer();
+        String studentBearer = studentBearer("learning.student1");
+        String otherStudentBearer = studentBearer("learning.student2");
+        String unenrolledBearer = studentBearer("learning.student3");
+
+        MvcResult classroom = mvc.perform(post("/api/v1/classrooms").header("Authorization", teacherBearer)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"Grade 7\",\"subjectIds\":[\"subject-math\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String classroomId = idFrom(classroom);
+        mvc.perform(post("/api/v1/classrooms/{id}/enrollments", classroomId)
+                        .header("Authorization", teacherBearer).contentType(APPLICATION_JSON)
+                        .content("{\"studentId\":\"" + STUDENT_ID + "\"}"))
+                .andExpect(status().isCreated());
+
+        String taskId = createTask(teacherBearer, "subject-math", "Addition Practice", true,
+                exampleQuestions());
+        mvc.perform(put("/api/v1/classrooms/{id}/task-sets/{taskId}/unlock", classroomId, taskId)
+                        .header("Authorization", teacherBearer))
+                .andExpect(status().isOk());
+
+        String path = "/api/v1/student/tasks/" + taskId;
+        String open = path + "/questions/q-1/tutor-session";
+        mvc.perform(post(open).header("Authorization", studentBearer)).andExpect(status().isBadRequest());
+        String miss = """
+                {"questionId":"q-1","answer":"3","attemptNumber":1,"requestId":"miss"}
+                """;
+        var result = mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(miss)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.turn.sessionId").isNotEmpty()).andReturn();
+        String id = objectMapper.readTree(result.getResponse().getContentAsString()).at("/turn/sessionId").asText();
+        String route = "/api/v1/tutor-sessions/" + id + "/turns/stream";
+        String message = """
+                {"clientTurnId":"live1","text":"I'm ready"}
+                """;
+        mvc.perform(post(route).header("Authorization", otherStudentBearer)
+                .contentType(APPLICATION_JSON).content(message)).andExpect(status().isNotFound());
+        var client = java.net.http.HttpClient.newHttpClient();
+        var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port + route))
+                .header("Authorization", studentBearer).header("Content-Type", "application/json")
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(message)).build();
+        var filter = new org.bson.Document("sessionId", id).append("requestId", "live1");
+        for (int run = 0; run < 2; run++) {
+            var response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofLines());
+            assertThat(response.statusCode()).isEqualTo(200);
+            var text = new StringBuilder();
+            boolean complete = false;
+            try (var lines = response.body()) {
+                var it = lines.iterator();
+                while (it.hasNext()) {
+                    String event = it.next();
+                    if (event.isBlank()) continue;
+                    var data = objectMapper.readTree(it.next().substring(6));
+                    if (event.equals("event: delta")) {
+                        if (run == 0 && text.isEmpty()) {
+                            assertThat(mongo.getCollection("tutorTurns").countDocuments(filter)).isZero();
+                        }
+                        text.append(data.get("text").asText());
+                    } else {
+                        assertThat(event).isEqualTo("event: done");
+                        assertThat(data.get("tutorText").asText()).isEqualTo(text.toString());
+                        complete = true;
+                    }
+                }
+            }
+            assertThat(complete).isTrue();
+            assertThat(text.toString()).isEqualTo("Try your idea in the answer field and choose Check again.");
+            assertThat(mongo.getCollection("tutorTurns").countDocuments(filter)).isEqualTo(1);
+        }
     }
 
     @Test
