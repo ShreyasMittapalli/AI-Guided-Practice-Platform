@@ -5,6 +5,8 @@ import secrets
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic_ai.usage import RunUsage
+from pydantic_ai.exceptions import UsageLimitExceeded
 from . import agent
 from .schemas import TutorRequest
 
@@ -26,17 +28,26 @@ async def stream(req: TutorRequest, x_internal_key: str = Header(default="")):
         raise HTTPException(401, "Unauthorized")
 
     async def lines():
+        usage = RunUsage()
         try:
             async with asyncio.timeout(TIMEOUT):
-                async for event in agent.events(req):
+                async for event in agent.events(req, usage):
                     yield json.dumps(event) + "\n"
+            return
         except TimeoutError:
-            yield '{"type":"error","code":"timeout"}\n'
+            code = "timeout"
+        except UsageLimitExceeded:
+            code = "limit"
         except Exception as exc:
             # Log only the exception type and numeric provider status, never request content.
             print("Tutor failure", type(exc).__name__, getattr(exc, "status_code", None))
 
-            yield '{"type":"error","code":"unavailable"}\n'
+            code = "unavailable"
+        error = {"type": "error", "code": code}
+        if agent.MODEL != "test" and usage.total_tokens:
+            error.update(inputTokens=usage.input_tokens, outputTokens=usage.output_tokens,
+                         model=agent.MODEL)
+        yield json.dumps(error) + "\n"
 
     return StreamingResponse(lines(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

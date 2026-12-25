@@ -1,4 +1,4 @@
-# Practice tutor • Phase 5
+# Practice tutor • Phase 6
 
 The Python 3.12 service streams Gemini responses through Pydantic AI. Without local configuration it uses the offline TestModel.
 
@@ -8,7 +8,33 @@ Copy tutor-service/.env.example to tutor-service/.env on a new checkout. Set GEM
 
 The provider receives the prompt, answer choices, teacher hint, latest incorrect answer, student message and up to ten exchanges. The dedicated answerKey field and student identifiers are excluded. Use synthetic data. Free text can still contain private information or solutions. Prompt instructions cannot guarantee answer secrecy.
 
-Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, up to two model requests per turn and 256 output tokens per model request. Restarting resets the counter. This is a demo safeguard, not a monetary or per-student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
+Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, up to two model requests per turn and 256 output tokens per model request. Restarting resets the counter. This process-wide safeguard runs alongside the persistent student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
+
+## Student token budget
+
+Defaults work without changing either .env file. Restart Spring after changing backend values and recreate the tutor after changing Python values.
+
+| Setting | Location | Default | Meaning |
+|---|---|---|---|
+| TUTOR_DAILY_TOKENS | backend/.env | 20000 | Input plus output tokens per student per calendar day across all tasks. Zero disables remote tutoring. |
+| TUTOR_BUDGET_ZONE | backend/.env | Asia/Kolkata | Day changes at midnight IST. |
+| TUTOR_MAX_TURNS | backend/.env | 15 | Replies eligible for remote tutoring per question per attempt, including the first hint and local replies. |
+| TUTOR_HISTORY_LIMIT | backend/.env | 10 | Recent exchanges sent to Python, from 1 to 10. |
+| TUTOR_MAX_OUTPUT_TOKENS | tutor-service/.env | 256 | Output ceiling per Gemini response, from 1 to 256. |
+
+Spring reserves the remaining allowance for a single active generation per student and day. Concurrent requests for that student should retry after the current reply. A lease expires after 90 seconds if the worker crashes. A new day gets a new record. The original day is charged even if a reply crosses midnight. Completed request IDs replay without another charge. Answer checks remain available after either limit. Additional hints use local guidance.
+
+Python checks the estimated prompt before each model call, including a follow-up after solving. It allows 512 extra tokens for instructions and tool definitions plus the configured output ceiling. Local fallback can start before the counter reaches 20,000 if the next request cannot fit. Actual usage can differ from the estimate. Reported usage is charged in full, including any known usage on an error. If the connection dies before usage is reported, provider billing cannot be reconstructed. This is an application budget, not a billing guarantee.
+
+To inspect a synthetic student's records in mongosh, select the application database and run
+
+```javascript
+db.dailyBudgets.find({studentId: "<student-id>"}).sort({day: -1})
+db.tutorTurns.find({studentId: "<student-id>"}, {
+  model: 1, inputTokens: 1, outputTokens: 1, latencyMs: 1,
+  budgetDay: 1, reservedTokens: 1, usedSolver: 1
+}).sort({createdAt: -1}).limit(5)
+```
 
 ## Math solver
 
@@ -49,7 +75,7 @@ Set-Location ../backend
 docker compose --profile tutor build tutor
 $env:TUTOR_INTERNAL_KEY = [Guid]::NewGuid().ToString("N")
 $env:TUTOR_URL = "http://127.0.0.1:18001/internal/tutor/stream"
-$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase5
+$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase6
 if ($LASTEXITCODE) { throw "Could not start the test container" }
 try {
     $env:TEST_TUTOR_HTTP = "true"

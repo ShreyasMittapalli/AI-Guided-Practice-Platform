@@ -3,7 +3,8 @@ import os
 from functools import lru_cache
 from pydantic_ai.models.google import GoogleModel, GoogleModelSettings
 from pydantic_ai.providers.google import GoogleProvider
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import UsageLimits, RunUsage
+from pydantic_ai.exceptions import UsageLimitExceeded
 import asyncio
 import re
 from pydantic_ai import Agent
@@ -44,6 +45,19 @@ def guidance(req: TutorRequest) -> str:
 MODEL = os.getenv("TUTOR_MODEL", "test")
 LIMIT = int(os.getenv("TUTOR_REQUEST_LIMIT", "30"))
 calls = 0
+MAX_OUTPUT = int(os.getenv("TUTOR_MAX_OUTPUT_TOKENS", "256"))
+if not 1 <= MAX_OUTPUT <= 256:
+    raise ValueError("TUTOR_MAX_OUTPUT_TOKENS must be between 1 and 256")
+
+
+class BudgetLimits(UsageLimits):
+    def check_before_request(self, usage: RunUsage) -> None:
+        super().check_before_request(usage)
+        # Gemini Developer API counts contents without the system prompt and tool schema.
+        # Leave room for both and for generation on *each* model round trip.
+        if usage.total_tokens + 512 + MAX_OUTPUT > self.total_tokens_limit:
+            raise UsageLimitExceeded("Insufficient remaining tutor budget")
+
 
 INSTRUCTIONS = """You are a patient school tutor. Help the learner reason about the supplied
 question only. Give one short, concrete hint or guiding question at a time, in plain text,
@@ -65,7 +79,7 @@ def gemini_agent():
 
 def tutor_agent(model):
     return Agent(model, tools=[solve_math], instructions=INSTRUCTIONS, retries=0,
-                 model_settings=GoogleModelSettings(max_tokens=256,
+                 model_settings=GoogleModelSettings(max_tokens=MAX_OUTPUT,
                      google_thinking_config={"thinking_level": "MINIMAL"}))
 
 
@@ -77,13 +91,13 @@ def prompt(req):
                       ensure_ascii=False)
 
 
-async def events(req: TutorRequest):
+async def events(req: TutorRequest, usage: RunUsage):
     global calls
     live = MODEL != "test"
     if live:
         message = prompt(req)
         size = len(message) + sum(len(t.student) + len(t.tutor) for t in req.history)
-        if size > 12000 or calls >= LIMIT:
+        if size > 12000 or calls >= LIMIT or req.tokenBudget < 512 + MAX_OUTPUT:
             yield {"type": "error", "code": "limit"}
             return
         calls += 1
@@ -95,20 +109,29 @@ async def events(req: TutorRequest):
     for exchange in req.history:
         history.extend([ModelRequest(parts=[UserPromptPart(exchange.student)]),
                         ModelResponse(parts=[TextPart(exchange.tutor)])])
-    async with agent.run_stream(message, message_history=history,
-                                usage_limits=UsageLimits(request_limit=2, tool_calls_limit=1)) as result:
-        async for part in result.stream_text(delta=True, debounce_by=None):
-            if live or not req.chat:
-                if part:
-                    yield {"type": "delta", "text": part}
-            else:
-                for piece in re.findall(r"\s+|\S+\s*", part):
-                    await asyncio.sleep(0.055)
-                    yield {"type": "delta", "text": piece}
-        usage = result.usage
+    limits = BudgetLimits(request_limit=2, tool_calls_limit=1,
+                          total_tokens_limit=req.tokenBudget,
+                          count_tokens_before_request=True) if live else UsageLimits(request_limit=1)
+    async with agent.run_stream(message, message_history=history, usage=usage,
+                                usage_limits=limits) as result:
+        try:
+            async for part in result.stream_text(delta=True, debounce_by=None):
+                if live or not req.chat:
+                    if part:
+                        yield {"type": "delta", "text": part}
+                else:
+                    for piece in re.findall(r"\s+|\S+\s*", part):
+                        await asyncio.sleep(0.055)
+                        yield {"type": "delta", "text": piece}
+        finally:
+            # The supplied RunUsage may still exclude the active streamed response.
+            totals = result.usage
+            usage.input_tokens = totals.input_tokens
+            usage.output_tokens = totals.output_tokens
         used_solver = any(
             isinstance(part, ToolReturnPart) and part.tool_name == "solve_math"
             for msg in result.new_messages() for part in msg.parts
         )
-        yield {"type": "done", "inputTokens": usage.input_tokens,
-               "outputTokens": usage.output_tokens, "usedSolver": used_solver, "model": MODEL}
+        yield {"type": "done", "inputTokens": usage.input_tokens if live else 0,
+               "outputTokens": usage.output_tokens if live else 0,
+               "usedSolver": used_solver, "model": MODEL}

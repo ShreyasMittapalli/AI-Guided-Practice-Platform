@@ -8,6 +8,9 @@ import com.aiguidedpractice.backend.learning.service.TaskException;
 import com.aiguidedpractice.backend.tutor.domain.TutorSession;
 import com.aiguidedpractice.backend.tutor.repo.TutorSessionRepository;
 import java.time.Instant;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.beans.factory.annotation.Value;
 import java.util.ArrayList;
 import java.util.Collections;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -27,9 +30,21 @@ public class TutorService {
     private final TutorClient client;
 
     private final TransactionTemplate transactions;
+    private final DailyBudget budgets;
+    private final LocalTutorClient local;
+    private final int maxTurns;
+    private final int historyLimit;
 
     public TutorService(PracticeJournal journal, TutorSessionRepository sessions, TutorClient client,
-                        MongoTransactionManager manager) {
+                        MongoTransactionManager manager, DailyBudget budgets, LocalTutorClient local,
+                        @Value("${TUTOR_MAX_TURNS:15}") int maxTurns,
+                        @Value("${TUTOR_HISTORY_LIMIT:10}") int historyLimit) {
+        if (maxTurns < 0 || historyLimit < 1 || historyLimit > 10)
+            throw new IllegalArgumentException("Invalid tutor turn or history limit");
+        this.budgets = budgets;
+        this.local = local;
+        this.maxTurns = maxTurns;
+        this.historyLimit = historyLimit;
         transactions = new TransactionTemplate(manager);
         this.journal = journal;
         this.sessions = sessions;
@@ -107,25 +122,56 @@ public class TutorService {
         if (session != null && session.status() != ACTIVE)
             throw new TaskException(INVALID, "This conversation has ended");
         int sequence = last == null ? 1 : last.sequence() + 1;
-        // Do not hold a database transaction while waiting for the tutor.
-        TutorClient.Reply reply = new TutorClient.Reply(null, false);
-        if (!solved) {
-            var history = new ArrayList<TutorClient.Exchange>();
-            if (!first) {
-                for (Turn turn : journal.recent(student, task, attempt, q.id())) {
-                    if (turn.tutorText() != null)
-                        history.add(new TutorClient.Exchange(turn.studentText(), turn.tutorText()));
-                }
-                Collections.reverse(history);
-            }
-            String wrong = chat ? journal.lastMiss(student, task, attempt, q.id()).studentText() : text.strip();
-            reply = client.stream(q, text.strip(), first ? 1 : sequence, chat,
-                    new TutorClient.Context(wrong, history), onDelta);
+        if (solved) {
+            var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
+                    sequence, requestId, "CHECK", text.strip(), null, true, Instant.now(), null,
+                    false, null, 0, 0, 0L, null, 0);
+            return transactions.execute(status -> persist(pending, last));
         }
-        var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
-                sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply.text(), correct,
-                Instant.now(), null, reply.usedSolver());
-        return transactions.execute(status -> persist(pending, last));
+
+        var history = new ArrayList<TutorClient.Exchange>();
+        if (!first) {
+            for (Turn turn : journal.recent(student, task, attempt, q.id(), historyLimit)) {
+                if (turn.tutorText() != null)
+                    history.add(new TutorClient.Exchange(turn.studentText(), turn.tutorText()));
+            }
+            Collections.reverse(history);
+        }
+        String wrong = chat ? journal.lastMiss(student, task, attempt, q.id()).studentText() : text.strip();
+        boolean atLimit = sequence > maxTurns &&
+                journal.replyCount(student, task, attempt, q.id()) >= maxTurns;
+        var usage = new AtomicReference<>(new TutorClient.Usage("local", 0, 0));
+        var hold = atLimit ? null : budgets.reserve(student);
+        boolean committed = false;
+        try {
+            // Another request could have finished between the replay check and acquiring the lease.
+            if (!java.util.Objects.equals(last, journal.latest(student, task, attempt, q.id()))
+                    || journal.byRequest(student, task, requestId) != null)
+                throw new TaskException(INVALID, "The conversation changed. Please retry.");
+            int reserved = hold == null ? 0 : hold.tokens();
+            TutorClient tutor = reserved == 0 ? local : client;
+            long start = System.nanoTime();
+            var reply = tutor.stream(q, text.strip(), first ? 1 : sequence, chat,
+                    new TutorClient.Context(wrong, history, reserved, usage::set), onDelta);
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            var cost = usage.get();
+            var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
+                    sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply.text(), correct,
+                    Instant.now(), null, reply.usedSolver(), cost.model(), cost.inputTokens(),
+                    cost.outputTokens(), elapsed, hold == null ? null : hold.day(), reserved);
+            // Keep the remote call outside the transaction. Commit the turn and charge together.
+            Turn saved = transactions.execute(status -> {
+                if (hold != null && !budgets.settle(hold, cost.total()))
+                    throw new TaskException(INVALID, "Tutor reservation expired. Please retry.");
+                return persist(pending, last);
+            });
+            committed = true;
+            return saved;
+        } finally {
+            // Rollbacks and interrupted streams still owe any usage reported by the provider.
+            // Matching the lease makes this safe even after an ambiguous commit.
+            if (!committed && hold != null) budgets.settle(hold, usage.get().total());
+        }
     }
 
     private Turn persist(Turn pending, Turn last) {
@@ -150,6 +196,8 @@ public class TutorService {
         }
         return journal.insert(new Turn(pending.id(), student, task, attempt, question, pending.sequence(),
                 pending.requestId(), pending.kind(), pending.studentText(), pending.tutorText(),
-                pending.correct(), now, session == null ? null : session.id(), pending.usedSolver()));
+                pending.correct(), now, session == null ? null : session.id(), pending.usedSolver(),
+                pending.model(), pending.inputTokens(), pending.outputTokens(), pending.latencyMs(),
+                pending.budgetDay(), pending.reservedTokens()));
     }
 }

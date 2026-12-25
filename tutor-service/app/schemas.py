@@ -20,6 +20,7 @@ class TutorRequest(BaseModel):
     options: list[Text] = Field(default_factory=list, max_length=100)
     history: list[Exchange] = Field(default_factory=list, max_length=10)
     chat: bool = True
+    tokenBudget: int = Field(default=20000, ge=0)
 
     def model_post_init(self, context):
         if self.chat and len(self.message) > 1000:

@@ -7,7 +7,19 @@ import java.util.List;
 
 public interface TutorClient {
     record Exchange(String student, String tutor) {}
-    record Context(String wrongAnswer, List<Exchange> history) {}
+    record Usage(String model, int inputTokens, int outputTokens) {
+        public Usage {
+            if (inputTokens < 0 || outputTokens < 0) throw new IllegalArgumentException("Invalid token counts");
+        }
+
+        long total() { return (long) inputTokens + outputTokens; }
+    }
+
+    record Context(String wrongAnswer, List<Exchange> history, int tokenBudget, Consumer<Usage> report) {
+        public Context(String wrongAnswer, List<Exchange> history) {
+            this(wrongAnswer, history, 20000, ignored -> {});
+        }
+    }
 
     record Reply(String text, boolean usedSolver) {}
 

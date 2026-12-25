@@ -22,7 +22,8 @@ public class PracticeJournal {
     public record Turn(@Id String id, String studentId, String taskId, int attemptNumber,
                        String questionId, int sequence, String requestId, String kind,
                        String studentText, String tutorText, Boolean correct, Instant createdAt, String sessionId,
-                       Boolean usedSolver) {}
+                       Boolean usedSolver, String model, Integer inputTokens, Integer outputTokens,
+                       Long latencyMs, String budgetDay, Integer reservedTokens) {}
 
     private final MongoTemplate mongo;
 
@@ -39,9 +40,14 @@ public class PracticeJournal {
         return mongo.find(scope(student, task, attempt, question).with(Sort.by("sequence")), Turn.class);
     }
 
-    public List<Turn> recent(String student, String task, int attempt, String question) {
+    public List<Turn> recent(String student, String task, int attempt, String question, int limit) {
         return mongo.find(scope(student, task, attempt, question)
-                .with(Sort.by(Sort.Direction.DESC, "sequence")).limit(10), Turn.class);
+                .with(Sort.by(Sort.Direction.DESC, "sequence")).limit(limit), Turn.class);
+    }
+
+    public long replyCount(String student, String task, int attempt, String question) {
+        return mongo.count(scope(student, task, attempt, question)
+                .addCriteria(where("tutorText").ne(null)), Turn.class);
     }
 
     public Turn lastMiss(String student, String task, int attempt, String question) {

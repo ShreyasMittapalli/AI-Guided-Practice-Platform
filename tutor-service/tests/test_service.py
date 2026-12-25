@@ -41,6 +41,7 @@ def test_agent():
     events = read()
     assert events[-1]["type"] == "done", events
     assert events[-1]["usedSolver"] is False
+    assert events[-1]["inputTokens"] == events[-1]["outputTokens"] == 0
     assert "".join(e["text"] for e in events[:-1]) == body["hint"]
     follow = read(history=[{"student":"3","tutor":body["hint"]}], message="I'm ready")
     assert "Check again" in "".join(e["text"] for e in follow[:-1])
@@ -48,7 +49,7 @@ def test_agent():
 
 
 def test_timeout(monkeypatch):
-    async def stalled(req):
+    async def stalled(req, usage):
         await asyncio.sleep(1)
         yield {}
     monkeypatch.setattr(main, "TIMEOUT", 0.01)
@@ -90,7 +91,13 @@ def test_tool_round_trip(monkeypatch):
             results.extend(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
             yield "Count on from two."
 
-    agent = main.agent.tutor_agent(FunctionModel(stream_function=stream))
+    from pydantic_ai.usage import RequestUsage
+
+    class CountingModel(FunctionModel):
+        async def count_tokens(self, *args, **kwargs):
+            return RequestUsage(input_tokens=50)
+
+    agent = main.agent.tutor_agent(CountingModel(stream_function=stream))
     monkeypatch.setattr(main.agent, "MODEL", "mock")
     monkeypatch.setattr(main.agent, "gemini_agent", lambda: agent)
     monkeypatch.setattr(main.agent, "calls", 0)
@@ -98,3 +105,49 @@ def test_tool_round_trip(monkeypatch):
     assert results == ["4"], events
     assert events[-1]["usedSolver"] is True
     assert "".join(e["text"] for e in events[:-1]) == "Count on from two."
+
+
+def test_exhausted_budget_skips_provider(monkeypatch):
+    monkeypatch.setattr(main.agent, "MODEL", "mock")
+    monkeypatch.setattr(main.agent, "calls", 0)
+    assert read(tokenBudget=100) == [{"type": "error", "code": "limit"}]
+    assert main.agent.calls == 0
+
+
+def test_preflight_checks_cumulative_usage():
+    limits = main.agent.BudgetLimits(total_tokens_limit=1200)
+    limits.check_before_request(main.RunUsage(input_tokens=300))
+    with pytest.raises(main.UsageLimitExceeded):
+        limits.check_before_request(main.RunUsage(input_tokens=430, output_tokens=100))
+
+
+def test_error_preserves_reported_usage(monkeypatch):
+    async def failed(req, usage):
+        usage.input_tokens = 500
+        usage.output_tokens = 30
+        raise main.UsageLimitExceeded("Second request denied")
+        yield {}
+
+    monkeypatch.setattr(main.agent, "MODEL", "mock")
+    monkeypatch.setattr(main.agent, "events", failed)
+    assert read() == [{"type": "error", "code": "limit", "inputTokens": 500,
+                       "outputTokens": 30, "model": "mock"}]
+
+
+def test_final_stream_usage_is_included(monkeypatch):
+    from pydantic_ai.models.function import FunctionModel
+    from pydantic_ai.usage import RequestUsage
+
+    class CountingModel(FunctionModel):
+        async def count_tokens(self, *args, **kwargs):
+            return RequestUsage(input_tokens=50)
+
+    async def stream(messages, info):
+        yield "Try counting forward from two."
+
+    model = CountingModel(stream_function=stream)
+    monkeypatch.setattr(main.agent, "MODEL", "mock")
+    monkeypatch.setattr(main.agent, "calls", 0)
+    monkeypatch.setattr(main.agent, "gemini_agent", lambda: main.agent.tutor_agent(model))
+    done = read()[-1]
+    assert done["inputTokens"] > 0 and done["outputTokens"] > 0

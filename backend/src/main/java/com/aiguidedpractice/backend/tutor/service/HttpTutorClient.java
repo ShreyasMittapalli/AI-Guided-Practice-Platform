@@ -34,7 +34,8 @@ public class HttpTutorClient implements TutorClient {
     }
 
     private record Request(String question, String answerKey, String wrongAnswer, String message,
-                           String hint, List<String> options, List<Exchange> history, boolean chat) {}
+                           String hint, List<String> options, List<Exchange> history, boolean chat,
+                           int tokenBudget) {}
 
     @Override
     public String reply(Question q, String text, int step, boolean chat, Context context) {
@@ -49,7 +50,8 @@ public class HttpTutorClient implements TutorClient {
         HttpURLConnection connection = null;
         try {
             var body = new Request(q.prompt(), q.correctAnswer(), context.wrongAnswer(), text,
-                    q.hint() == null || q.hint().isBlank() ? null : q.hint(), q.options(), context.history(), chat);
+                    q.hint() == null || q.hint().isBlank() ? null : q.hint(), q.options(), context.history(), chat,
+                    context.tokenBudget());
             connection = (HttpURLConnection) endpoint.toURL().openConnection();
             connection.setConnectTimeout(2000);
             connection.setReadTimeout(15000);
@@ -69,6 +71,12 @@ public class HttpTutorClient implements TutorClient {
                     if (line.isBlank()) continue;
                     var event = mapper.readTree(line);
                     String type = event.path("type").asText();
+                    if (("done".equals(type) || "error".equals(type)) && event.hasNonNull("model")) {
+                        int input = event.path("inputTokens").asInt(-1);
+                        int output = event.path("outputTokens").asInt(-1);
+                        if (input < 0 || output < 0) throw new IOException("Invalid tutor usage");
+                        context.report().accept(new Usage(event.get("model").asText(), input, output));
+                    }
                     if ("done".equals(type) && !reply.toString().isBlank()) {
                         return new Reply(reply.toString(), event.path("usedSolver").asBoolean(false));
                     }
