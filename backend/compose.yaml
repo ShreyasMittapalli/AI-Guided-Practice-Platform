@@ -11,7 +11,10 @@ services:
   tutor:
     profiles: ["tutor"]
     build: ../tutor-service
-    image: practice-tutor:phase2
+    image: practice-tutor:phase4
+    env_file:
+      - path: ../tutor-service/.env
+        required: false
     environment:
       TUTOR_INTERNAL_KEY: ${TUTOR_INTERNAL_KEY:-}
     ports:

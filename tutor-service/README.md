@@ -1,6 +1,14 @@
-# Practice tutor • Phase 3
+# Practice tutor • Phase 4
 
-The tutor uses Python 3.12, FastAPI and Pydantic AI TestModel. Responses are deterministic. No provider account, billing, solver, or database connection is involved. The model's usage numbers are simulated.
+The Python 3.12 service streams Gemini responses through Pydantic AI. Without local configuration it uses the offline TestModel.
+
+## Gemini demo
+
+Copy tutor-service/.env.example to tutor-service/.env on a new checkout. Set GEMINI_API_KEY locally and select TUTOR_MODEL=gemini-3.1-flash-lite. Use TUTOR_MODEL=test for offline practice. Recreate the tutor after changing the key or mode. Never commit the .env file. The health endpoint reports configuration only. A successful streamed done event with the model name confirms provider generation.
+
+The provider receives the prompt, answer choices, teacher hint, latest incorrect answer, student message and up to ten exchanges. The dedicated answerKey field and student identifiers are excluded. Use synthetic data. Free text can still contain private information or solutions. Prompt instructions cannot guarantee answer secrecy.
+
+Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, one agent request per turn and 256 output tokens. Restarting resets the counter. This is a demo safeguard, not a monetary or per-student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
 
 ## Local setup
 
@@ -10,7 +18,7 @@ From the project root in PowerShell, run
 
 ```powershell
 Set-Location backend
-docker compose --profile tutor up -d --build --wait tutor
+docker compose --profile tutor up -d --build --force-recreate --wait tutor
 Invoke-RestMethod http://127.0.0.1:8000/health
 mvn spring-boot:run
 ```
@@ -31,9 +39,19 @@ python -m venv .tutor-venv
 Set-Location tutor-service
 ..\.tutor-venv\Scripts\python.exe -m pytest -q
 Set-Location ../backend
-$env:TEST_TUTOR_HTTP = 'true'
-mvn test
-Remove-Item Env:TEST_TUTOR_HTTP
+# Use a separate offline container to keep the tests deterministic.
+docker compose --profile tutor build tutor
+$env:TUTOR_INTERNAL_KEY = [Guid]::NewGuid().ToString("N")
+$env:TUTOR_URL = "http://127.0.0.1:18001/internal/tutor/stream"
+$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase4
+if ($LASTEXITCODE) { throw "Could not start the test container" }
+try {
+    $env:TEST_TUTOR_HTTP = "true"
+    mvn test
+} finally {
+    docker stop $container
+    Remove-Item Env:TEST_TUTOR_HTTP, Env:TUTOR_INTERNAL_KEY, Env:TUTOR_URL
+}
 ```
 
 The live Java test requires the container and shared key. It checks a response that differs from the fallback. Ordinary Maven runs skip the two live integration tests.

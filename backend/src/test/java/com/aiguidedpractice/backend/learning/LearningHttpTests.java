@@ -61,6 +61,9 @@ class LearningHttpTests {
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
+        if (!"true".equals(System.getenv("TEST_TUTOR_HTTP"))) {
+            registry.add("TUTOR_INTERNAL_KEY", () -> "");
+        }
         registry.add("spring.data.mongodb.uri", () ->
                 "mongodb://localhost:27018/" + DATABASE + "?replicaSet=rs0&directConnection=true");
     }

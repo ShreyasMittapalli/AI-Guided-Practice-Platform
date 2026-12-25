@@ -14,7 +14,9 @@ TIMEOUT = 12
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model": "test"}
+    if agent.MODEL != "test" and not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(503, "Missing model configuration")
+    return {"status": "ok", "model": agent.MODEL}
 
 
 @app.post("/internal/tutor/stream")
@@ -30,7 +32,10 @@ async def stream(req: TutorRequest, x_internal_key: str = Header(default="")):
                     yield json.dumps(event) + "\n"
         except TimeoutError:
             yield '{"type":"error","code":"timeout"}\n'
-        except Exception:
+        except Exception as exc:
+            # Log only the exception type and numeric provider status, never request content.
+            print("Tutor failure", type(exc).__name__, getattr(exc, "status_code", None))
+
             yield '{"type":"error","code":"unavailable"}\n'
 
     return StreamingResponse(lines(), media_type="application/x-ndjson",

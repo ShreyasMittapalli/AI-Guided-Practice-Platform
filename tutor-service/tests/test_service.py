@@ -13,6 +13,7 @@ body = dict(question="What is 2 + 2?", wrongAnswer="3", answerKey="4",
 
 @pytest.fixture(autouse=True)
 def configure(monkeypatch):
+    monkeypatch.setattr(main.agent, "MODEL", "test")
     monkeypatch.setenv("TUTOR_INTERNAL_KEY", "test-only")
 
 
@@ -53,3 +54,24 @@ def test_timeout(monkeypatch):
     monkeypatch.setattr(main, "TIMEOUT", 0.01)
     monkeypatch.setattr(main.agent, "events", stalled)
     assert read() == [{"type":"error", "code":"timeout"}]
+
+
+def test_key_not_in_prompt():
+    data = main.TutorRequest(**(body | {"answerKey": "hidden-key"}))
+    assert "hidden-key" not in main.agent.prompt(data)
+
+
+def test_budget_and_missing_key(monkeypatch):
+    monkeypatch.setattr(main.agent, "MODEL", "gemini-3.1-flash-lite")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert client.get("/health").status_code == 503
+    monkeypatch.setattr(main.agent, "LIMIT", 0)
+    assert read() == [{"type": "error", "code": "limit"}]
+
+
+def test_provider_failure_is_sanitized(monkeypatch):
+    monkeypatch.setattr(main.agent, "MODEL", "gemini-3.1-flash-lite")
+    def unavailable():
+        raise RuntimeError("private provider details")
+    monkeypatch.setattr(main.agent, "gemini_agent", unavailable)
+    assert read() == [{"type": "error", "code": "unavailable"}]
