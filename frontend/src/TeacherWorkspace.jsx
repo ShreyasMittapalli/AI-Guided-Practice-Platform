@@ -32,6 +32,34 @@ function ParentContacts({ parents }) {
   </ul>
 }
 
+function formatWhen(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+function SubjectPicker({ subjects, selectedIds, onChange, disabled }) {
+  if (!subjects || subjects.length === 0) {
+    return <p className="tw-empty-copy">No subjects are available yet.</p>
+  }
+  return <div className="tw-subject-picker" role="group" aria-label="Classroom subjects">
+    {subjects.map(subject => {
+      const checked = selectedIds.includes(subject.id)
+      return <label key={subject.id} className={checked ? 'tw-subject-option selected' : 'tw-subject-option'}>
+        <input type="checkbox" checked={checked} disabled={disabled}
+          onChange={() => onChange(checked
+            ? selectedIds.filter(id => id !== subject.id)
+            : [...selectedIds, subject.id])}/>
+        <span>
+          <strong>{subject.name}</strong>
+          {subject.description && <small>{subject.description}</small>}
+        </span>
+      </label>
+    })}
+  </div>
+}
+
 function StudentForm({ classrooms, fixedClassroomId, onCreated, onCancel }) {
   const formId = useId()
   const [classroomId, setClassroomId] = useState(fixedClassroomId || classrooms?.[0]?.id || '')
@@ -153,11 +181,13 @@ function StudentForm({ classrooms, fixedClassroomId, onCreated, onCancel }) {
 
 export function TeacherClassrooms({ onNavigate }) {
   const [classrooms, setClassrooms] = useState([])
+  const [subjects, setSubjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [showCreate, setShowCreate] = useState(false)
   const [newName, setNewName] = useState('')
+  const [newSubjectIds, setNewSubjectIds] = useState([])
   const [creating, setCreating] = useState(false)
 
   const [selectedId, setSelectedId] = useState(null)
@@ -168,11 +198,20 @@ export function TeacherClassrooms({ onNavigate }) {
   const [showRename, setShowRename] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [renaming, setRenaming] = useState(false)
+  const [showSubjects, setShowSubjects] = useState(false)
+  const [subjectIds, setSubjectIds] = useState([])
+  const [savingSubjects, setSavingSubjects] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showCreateStudent, setShowCreateStudent] = useState(false)
   const [enrollStudentId, setEnrollStudentId] = useState('')
   const [enrolling, setEnrolling] = useState(false)
   const [removingId, setRemovingId] = useState('')
+  const [taskSets, setTaskSets] = useState([])
+  const [taskSetsLoading, setTaskSetsLoading] = useState(false)
+  const [taskSetsError, setTaskSetsError] = useState('')
+  const [taskActionId, setTaskActionId] = useState('')
+  const [taskSubjectFilter, setTaskSubjectFilter] = useState('all')
+  const [taskStatusFilter, setTaskStatusFilter] = useState('all')
 
   async function refreshClassrooms() {
     try {
@@ -185,12 +224,25 @@ export function TeacherClassrooms({ onNavigate }) {
     }
   }
 
+  async function refreshTaskSets(classroomId) {
+    try {
+      const data = await apiJson(`/api/v1/classrooms/${encodeURIComponent(classroomId)}/task-sets`)
+      setTaskSets(data || [])
+      setTaskSetsError('')
+    } catch (err) {
+      setTaskSetsError(err.message || 'Could not load task sets.')
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
     apiJson('/api/v1/classrooms')
       .then(data => { if (!cancelled) setClassrooms(data || []) })
       .catch(err => { if (!cancelled) setError(err.message || 'Could not load classrooms.') })
       .finally(() => { if (!cancelled) setLoading(false) })
+    apiJson('/api/v1/subjects')
+      .then(data => { if (!cancelled) setSubjects(data || []) })
+      .catch(err => { if (!cancelled) setError(err.message || 'Could not load subjects.') })
     return () => { cancelled = true }
   }, [])
 
@@ -202,6 +254,7 @@ export function TeacherClassrooms({ onNavigate }) {
     setDetail(room)
     setTeacherStudents(students || [])
     setRenameValue(room.name)
+    setSubjectIds((room.subjects || []).map(subject => subject.id))
   }
 
   async function openClassroom(id) {
@@ -211,16 +264,23 @@ export function TeacherClassrooms({ onNavigate }) {
     setError('')
     setNotice('')
     setShowRename(false)
+    setShowSubjects(false)
     setShowCreateStudent(false)
     setShowCreate(false)
     setEnrollStudentId('')
+    setTaskSets([])
+    setTaskSetsError('')
+    setTaskSubjectFilter('all')
+    setTaskStatusFilter('all')
     setDetailLoading(true)
+    setTaskSetsLoading(true)
     try {
-      await refreshDetail(id)
+      await Promise.all([refreshDetail(id), refreshTaskSets(id)])
     } catch (err) {
       setDetailError(err.message || 'Could not load the classroom.')
     } finally {
       setDetailLoading(false)
+      setTaskSetsLoading(false)
     }
   }
 
@@ -229,8 +289,11 @@ export function TeacherClassrooms({ onNavigate }) {
     setDetail(null)
     setDetailError('')
     setShowRename(false)
+    setShowSubjects(false)
     setShowCreateStudent(false)
     setError('')
+    setTaskSets([])
+    setTaskSetsError('')
   }
 
   async function createClassroom(event) {
@@ -240,8 +303,12 @@ export function TeacherClassrooms({ onNavigate }) {
     setError('')
     setNotice('')
     try {
-      const created = await apiJson('/api/v1/classrooms', { method: 'POST', body: { name: newName.trim() } })
+      const created = await apiJson('/api/v1/classrooms', {
+        method: 'POST',
+        body: { name: newName.trim(), subjectIds: newSubjectIds },
+      })
       setNewName('')
+      setNewSubjectIds([])
       setShowCreate(false)
       await refreshClassrooms()
       setNotice(`Classroom "${created.name}" created.`)
@@ -291,6 +358,59 @@ export function TeacherClassrooms({ onNavigate }) {
       setError(err.message || 'Could not delete the classroom.')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  async function saveSubjects(event) {
+    event.preventDefault()
+    if (!detail) return
+    setSavingSubjects(true)
+    setError('')
+    setNotice('')
+    try {
+      await apiJson(`/api/v1/classrooms/${encodeURIComponent(detail.id)}`, {
+        method: 'PATCH',
+        body: { subjectIds },
+      })
+      await Promise.all([
+        refreshDetail(detail.id),
+        refreshClassrooms(),
+        refreshTaskSets(detail.id),
+      ])
+      setShowSubjects(false)
+      setTaskSubjectFilter('all')
+      setTaskStatusFilter('all')
+      setNotice('Classroom subjects updated.')
+    } catch (err) {
+      setError(err.message || 'Could not update the classroom subjects.')
+    } finally {
+      setSavingSubjects(false)
+    }
+  }
+
+  async function toggleTaskUnlock(taskSet) {
+    if (!detail || taskActionId) return
+    if (taskSet.unlocked && !window.confirm(
+      `Lock "${taskSet.title}"? Students in ${detail.name} will lose access until you unlock it again.`)) {
+      return
+    }
+    setTaskActionId(taskSet.id)
+    setError('')
+    setNotice('')
+    const path = `/api/v1/classrooms/${encodeURIComponent(detail.id)}/task-sets/${encodeURIComponent(taskSet.id)}/unlock`
+    try {
+      if (taskSet.unlocked) {
+        await apiJson(path, { method: 'DELETE' })
+        setNotice(`Locked "${taskSet.title}" for ${detail.name}.`)
+      } else {
+        await apiJson(path, { method: 'PUT' })
+        setNotice(`Unlocked "${taskSet.title}" for ${detail.name}. Students can now practice it.`)
+      }
+      await refreshTaskSets(detail.id)
+    } catch (err) {
+      setError(err.message || 'Could not update the task set.')
+    } finally {
+      setTaskActionId('')
     }
   }
 
@@ -358,13 +478,27 @@ export function TeacherClassrooms({ onNavigate }) {
     }
     const availableStudents = teacherStudents.filter(student =>
       !detail.students.some(rosterStudent => rosterStudent.id === student.id))
+    const taskSubjectOptions = [...new Map(taskSets.map(task => [task.subjectId, task.subjectName])).entries()]
+    const unlockedCount = taskSets.filter(task => task.unlocked).length
+    const visibleTaskSets = taskSets.filter(task => {
+      if (taskSubjectFilter !== 'all' && task.subjectId !== taskSubjectFilter) return false
+      if (taskStatusFilter === 'unlocked') return task.unlocked
+      if (taskStatusFilter === 'locked') return !task.unlocked
+      return true
+    })
     return <div className="tw-page">
       <div className="shell-section-head tw-head">
         <div>
           <button type="button" className="tw-back-link" onClick={backToList}>← All classrooms</button>
           <div className="section-kicker"><span/> CLASSROOM DETAIL</div>
           <h1 className="shell-title tw-title">{detail.name}</h1>
-          <p className="shell-muted">{detail.students.length} {detail.students.length === 1 ? 'student' : 'students'} enrolled</p>
+          <p className="shell-muted">
+            {detail.students.length} {detail.students.length === 1 ? 'student' : 'students'} enrolled
+            {' · '}
+            {detail.subjects?.length
+              ? detail.subjects.map(subject => subject.name).join(', ')
+              : 'No subjects assigned'}
+          </p>
         </div>
         <div className="tw-actions">
           <button type="button" className="tw-secondary-button" onClick={() => {
@@ -392,6 +526,141 @@ export function TeacherClassrooms({ onNavigate }) {
           <button type="button" className="tw-secondary-button" onClick={() => setShowRename(false)} disabled={renaming}>Cancel</button>
         </div>
       </form>}
+
+      <section className="tw-panel">
+        <div className="tw-panel-head">
+          <div>
+            <div className="section-kicker"><span/> CLASSROOM SUBJECTS</div>
+            <h2 className="shell-heading">Subjects</h2>
+            <p className="tw-hint">Task sets mapped to these subjects are available to unlock for this classroom.</p>
+          </div>
+          <button type="button" className="tw-secondary-button" onClick={() => {
+            setShowSubjects(value => !value)
+            setSubjectIds((detail.subjects || []).map(subject => subject.id))
+            setError('')
+            setNotice('')
+          }}>{showSubjects ? 'Close editor' : 'Edit subjects'}</button>
+        </div>
+
+        {detail.subjects?.length
+          ? <div className="tw-chip-row">
+              {detail.subjects.map(subject => <span key={subject.id} className="tw-chip">{subject.name}</span>)}
+            </div>
+          : <p className="tw-empty-copy">No subjects assigned yet. Assign subjects so this classroom has task sets to unlock.</p>}
+
+        {showSubjects && <form className="tw-subpanel tw-subject-form" onSubmit={saveSubjects}>
+          <div>
+            <span className="tw-picker-label">Choose subjects</span>
+            <SubjectPicker subjects={subjects} selectedIds={subjectIds} onChange={setSubjectIds} disabled={savingSubjects}/>
+            <p className="tw-hint">Removing a subject also locks its task sets for this classroom.</p>
+          </div>
+          <div className="tw-form-actions">
+            <button type="submit" className="tw-primary-button" disabled={savingSubjects}>
+              {savingSubjects ? 'Saving…' : 'Save subjects'}
+            </button>
+            <button type="button" className="tw-secondary-button" disabled={savingSubjects}
+              onClick={() => {
+                setShowSubjects(false)
+                setSubjectIds((detail.subjects || []).map(subject => subject.id))
+              }}>Cancel</button>
+          </div>
+        </form>}
+      </section>
+
+      <section className="tw-panel">
+        <div className="tw-panel-head">
+          <div>
+            <div className="section-kicker"><span/> TASK SET LIBRARY</div>
+            <h2 className="shell-heading">Task sets</h2>
+            <p className="tw-hint">Unlock sets one by one to make them visible to students in this classroom.</p>
+          </div>
+          {taskSets.length > 0 && <span className="tw-count-badge">{unlockedCount} of {taskSets.length} unlocked</span>}
+        </div>
+
+        {taskSetsError && <p className="notice error tw-notice" role="alert">{taskSetsError}</p>}
+
+        {taskSetsLoading
+          ? <section className="tw-loading" role="status"><span className="loading-spinner" aria-hidden="true"/><span>Loading task sets…</span></section>
+          : taskSetsError
+            ? <div className="tw-form-actions">
+                <button type="button" className="tw-secondary-button" onClick={() => {
+                  setTaskSetsLoading(true)
+                  refreshTaskSets(detail.id).finally(() => setTaskSetsLoading(false))
+                }}>Reload task sets</button>
+              </div>
+            : !detail.subjects?.length
+              ? <div className="tw-empty-inline">
+                  <p className="tw-empty-copy">Assign subjects to this classroom to see the task sets available to unlock.</p>
+                  <button type="button" className="tw-secondary-button" onClick={() => {
+                    setShowSubjects(true)
+                    setSubjectIds([])
+                    setError('')
+                    setNotice('')
+                  }}>Choose subjects</button>
+                </div>
+              : taskSets.length === 0
+                ? <p className="tw-empty-copy">No task sets are mapped to this classroom&apos;s subjects yet. Once a set is added for one of these subjects, it will appear here.</p>
+                : <>
+                    <div className="tw-taskset-toolbar">
+                      <div className="tw-filter-group" role="group" aria-label="Filter task sets by subject">
+                        <button type="button" className={taskSubjectFilter === 'all' ? 'tw-filter-chip active' : 'tw-filter-chip'}
+                          onClick={() => setTaskSubjectFilter('all')}>All subjects</button>
+                        {taskSubjectOptions.map(([id, name]) => <button type="button" key={id}
+                          className={taskSubjectFilter === id ? 'tw-filter-chip active' : 'tw-filter-chip'}
+                          onClick={() => setTaskSubjectFilter(id)}>{name}</button>)}
+                      </div>
+                      <div className="tw-filter-group" role="group" aria-label="Filter task sets by status">
+                        {[['all', 'All sets'], ['locked', 'Locked'], ['unlocked', 'Unlocked']].map(([value, label]) =>
+                          <button type="button" key={value}
+                            className={taskStatusFilter === value ? 'tw-filter-chip active' : 'tw-filter-chip'}
+                            onClick={() => setTaskStatusFilter(value)}>{label}</button>)}
+                      </div>
+                    </div>
+
+                    {visibleTaskSets.length === 0
+                      ? <div className="tw-empty-inline">
+                          <p className="tw-empty-copy">No task sets match these filters.</p>
+                          <button type="button" className="tw-secondary-button" onClick={() => {
+                            setTaskSubjectFilter('all')
+                            setTaskStatusFilter('all')
+                          }}>Clear filters</button>
+                        </div>
+                      : <div className="tw-taskset-list">
+                          {visibleTaskSets.map(taskSet => <article key={taskSet.id}
+                            className={taskSet.unlocked ? 'tw-taskset-row unlocked' : 'tw-taskset-row'}>
+                            <div className="tw-taskset-main">
+                              <div className="tw-taskset-tags">
+                                <span className="tw-tag subject">{taskSet.subjectName}</span>
+                                <span className={taskSet.published ? 'tw-tag published' : 'tw-tag draft'}>
+                                  {taskSet.published ? 'Published' : 'Draft'}
+                                </span>
+                                <span className={taskSet.unlocked ? 'tw-tag unlocked' : 'tw-tag locked'}>
+                                  {taskSet.unlocked ? 'Unlocked' : 'Locked'}
+                                </span>
+                              </div>
+                              <h3 className="tw-taskset-title">{taskSet.title}</h3>
+                              {taskSet.description && <p className="tw-taskset-desc">{taskSet.description}</p>}
+                              <div className="tw-taskset-meta">
+                                <span>{taskSet.questionCount} {taskSet.questionCount === 1 ? 'question' : 'questions'}</span>
+                                {taskSet.unlocked && taskSet.unlockedAt
+                                  && <span>Unlocked {formatWhen(taskSet.unlockedAt)}</span>}
+                              </div>
+                            </div>
+                            <div className="tw-taskset-actions">
+                              <button type="button"
+                                className={taskSet.unlocked ? 'tw-secondary-button' : 'tw-primary-button'}
+                                disabled={taskActionId === taskSet.id}
+                                onClick={() => toggleTaskUnlock(taskSet)}>
+                                <Icon name={taskSet.unlocked ? 'lock' : 'unlock'} size={15}/>
+                                {taskActionId === taskSet.id
+                                  ? (taskSet.unlocked ? 'Locking…' : 'Unlocking…')
+                                  : (taskSet.unlocked ? 'Lock set' : 'Unlock set')}
+                              </button>
+                            </div>
+                          </article>)}
+                        </div>}
+                  </>}
+      </section>
 
       <section className="tw-panel">
         <div className="tw-panel-head">
@@ -476,7 +745,7 @@ export function TeacherClassrooms({ onNavigate }) {
       <div>
         <div className="section-kicker"><span/> CLASSROOM MANAGEMENT</div>
         <h1 className="shell-title tw-title">Classrooms</h1>
-        <p className="shell-muted">Create classrooms and manage student rosters.</p>
+        <p className="shell-muted">Create classrooms, assign subjects, manage rosters and unlock task sets.</p>
       </div>
       <button type="button" className="tw-primary-button" onClick={() => {
         setShowCreate(value => !value)
@@ -493,11 +762,17 @@ export function TeacherClassrooms({ onNavigate }) {
         <input id="new-classroom-name" value={newName} onChange={e => setNewName(e.target.value)}
           placeholder="e.g. Grade 7 Mathematics" autoFocus required/>
       </div>
+      <div className="tw-picker-field">
+        <span className="tw-picker-label">Subjects <span className="tw-optional">optional</span></span>
+        <SubjectPicker subjects={subjects} selectedIds={newSubjectIds} onChange={setNewSubjectIds} disabled={creating}/>
+        <p className="tw-hint">You can also change subjects later inside the classroom.</p>
+      </div>
       <div className="tw-form-actions">
         <button type="submit" className="tw-primary-button" disabled={creating || !newName.trim()}>
           {creating ? 'Creating…' : 'Create classroom'}
         </button>
-        <button type="button" className="tw-secondary-button" onClick={() => { setShowCreate(false); setNewName('') }} disabled={creating}>Cancel</button>
+        <button type="button" className="tw-secondary-button" disabled={creating}
+          onClick={() => { setShowCreate(false); setNewName(''); setNewSubjectIds([]) }}>Cancel</button>
       </div>
     </form>}
 
@@ -507,7 +782,7 @@ export function TeacherClassrooms({ onNavigate }) {
         ? <section className="shell-empty-state">
             <span className="shell-empty-icon"><Icon name="school" size={30}/></span>
             <h2 className="shell-heading">No classrooms yet</h2>
-            <p>Create your first classroom to start adding students and building rosters.</p>
+            <p>Create your first classroom to start assigning subjects, adding students and unlocking task sets.</p>
             <button type="button" className="tw-primary-button" onClick={() => setShowCreate(true)}>+ New classroom</button>
           </section>
         : <section className="tw-classroom-grid" aria-label="Your classrooms">
@@ -517,6 +792,11 @@ export function TeacherClassrooms({ onNavigate }) {
                 <span className="tw-count-badge">{classroom.studentCount} {classroom.studentCount === 1 ? 'student' : 'students'}</span>
               </div>
               <h2 className="tw-card-title">{classroom.name}</h2>
+              {classroom.subjects?.length
+                ? <div className="tw-chip-row">
+                    {classroom.subjects.map(subject => <span key={subject.id} className="tw-chip">{subject.name}</span>)}
+                  </div>
+                : <span className="tw-muted">No subjects assigned</span>}
               <div className="tw-card-foot">
                 <button type="button" className="shell-card-action as-button" onClick={() => openClassroom(classroom.id)}>
                   Open classroom <Icon name="arrow" size={16}/>

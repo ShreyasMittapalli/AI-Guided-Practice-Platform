@@ -10,6 +10,28 @@ The script inserts demo records into `ai_guided_practice` in the running
 `practice-mongodb` container. Reruns leave existing seed records unchanged.
 A conflicting record causes the transaction to roll back. No data is deleted.
 
+To also seed demo subjects, practice tasks and classroom subject assignments:
+
+```powershell
+.\scripts\seed-learning.ps1
+```
+
+Run it after `seed-demo.ps1`. Existing subject, task and classroom documents are
+left unchanged on reruns; demo classrooms with no subjects yet get their seeded
+subject assignments added.
+
+To pull real quiz questions from Open Trivia DB into subject-mapped task sets:
+
+```powershell
+.\scripts\seed-net-questions.ps1
+```
+
+This fetches multiple-choice sets for Mathematics, Science, History and General
+Knowledge (10 questions each) and stores them as tasks with `createdBy: null`.
+It also adds General Knowledge to the Grade 7 demo classroom. Existing pulled
+sets are left unchanged on reruns. Open Trivia DB rate limits requests, so the
+script retries with backoff.
+
 ## Authentication (local development)
 
 Teacher and parent phone/password login, Google sign-in for registered teacher
@@ -130,7 +152,7 @@ access token as `Authorization: Bearer <token>`.
 ### List your classrooms
 
 GET `/api/v1/classrooms` with a teacher Bearer token. Returns classrooms owned by
-the signed-in teacher with each roster count.
+the signed-in teacher with each roster count and assigned `subjects`.
 
 ### List Grade 7 students
 
@@ -141,14 +163,22 @@ GET `/api/v1/classrooms/10000000-0000-4000-8000-000000000101/students`
 GET `/api/v1/classrooms/10000000-0000-4000-8000-000000000101` returns the
 classroom roster with parent contact details.
 
-PATCH `/api/v1/classrooms/{id}` with a teacher Bearer token:
+PATCH `/api/v1/classrooms/{id}` with a teacher Bearer token. Send a new `name`,
+a new `subjectIds` list, or both:
 
 ```json
 {"name":"Grade 7 Advanced"}
 ```
 
-DELETE `/api/v1/classrooms/{id}` deletes the classroom and its enrollments.
-Students remain in the teacher's student list.
+```json
+{"subjectIds":["30000000-0000-4000-8000-000000000001","30000000-0000-4000-8000-000000000002"]}
+```
+
+Subject IDs must exist. Renaming preserves assigned subjects; sending
+`subjectIds` replaces the classroom's subject list.
+
+DELETE `/api/v1/classrooms/{id}` deletes the classroom, its enrollments and its
+task-set unlocks. Students remain in the teacher's student list.
 
 ### Search your students
 
@@ -161,13 +191,97 @@ enrolled in their classrooms, with classrooms and parent contacts. Add
 DELETE `/api/v1/classrooms/{id}/students/{studentId}` unenrolls the student.
 Only the teacher who owns the classroom can view or change its roster.
 
+### List subjects
+
+GET `/api/v1/subjects` with any signed-in Bearer token returns the subject catalog.
+
 ### Create a classroom
 
-POST `/api/v1/classrooms` with a teacher Bearer token
+POST `/api/v1/classrooms` with a teacher Bearer token. `subjectIds` is optional;
+when provided it assigns subjects to every student in the classroom through their
+enrollment:
 
 ```json
-{"name":"Grade 9 Mathematics"}
+{"name":"Grade 9 Mathematics","subjectIds":["30000000-0000-4000-8000-000000000001"]}
 ```
+
+### Teacher tasks
+
+Teacher task endpoints require a teacher Bearer token. Tasks belong to the
+teacher who created them; another teacher gets `403`. Published tasks require at
+least one question. Multiple-choice questions need at least two unique options
+and a `correctAnswer` matching one option.
+
+- `GET /api/v1/tasks` lists your tasks; add `?subjectId={subjectId}` to filter.
+- `POST /api/v1/tasks` creates a task (`201`).
+- `GET /api/v1/tasks/{id}` returns task detail with questions and answers.
+- `PATCH /api/v1/tasks/{id}` updates any of `subjectId`, `title`, `description`,
+  `questions` or `published`; omitted fields are preserved.
+- `DELETE /api/v1/tasks/{id}` deletes the task (`204`).
+
+```json
+{"subjectId":"30000000-0000-4000-8000-000000000001","title":"Fractions and Decimals","description":"Practice fractions.","published":false,"questions":[{"type":"MULTIPLE_CHOICE","prompt":"Which fraction is equivalent to 1/2?","options":["2/4","2/3","1/3"],"correctAnswer":"2/4","hint":"Simplify each fraction.","explanation":"2/4 simplifies to 1/2."},{"type":"SHORT_ANSWER","prompt":"What is 1/4 + 1/4?","correctAnswer":"1/2"}]}
+```
+
+Question `id` values are generated when omitted; when supplied they must be
+unique within the task. A task is a question set mapped to one subject.
+`published` is set with `PATCH {"published":true}` when a set is ready.
+
+### Classroom task sets and unlocking
+
+Each task is a set mapped to a subject. A teacher sees the full collection of
+task sets whose subject is assigned to their classroom, including sets created
+by other teachers or loaded from the question bank. Student visibility is
+controlled per classroom by unlocking sets one at a time.
+
+- `GET /api/v1/classrooms/{id}/task-sets` returns the available sets with
+  `subjectName`, `questionCount`, `published`, `unlocked` and `unlockedAt`.
+- `PUT /api/v1/classrooms/{id}/task-sets/{taskId}/unlock` unlocks one set for
+  that classroom. Repeating it is idempotent. The task's subject must be
+  assigned to the classroom.
+- `DELETE /api/v1/classrooms/{id}/task-sets/{taskId}/unlock` locks the set again
+  (`404` if it was not unlocked).
+
+Changing a classroom's `subjectIds` prunes unlocks for removed subjects.
+Deleting a task removes its unlocks from all classrooms. Only the teacher who
+owns the classroom can list or change its task-set unlocks.
+
+### Student task access
+
+Student endpoints require a student Bearer token. A student sees only task sets
+unlocked for a classroom where they are enrolled, provided the task's subject is
+still assigned to that classroom. Access is derived server-side from
+enrollments and unlocks.
+
+- `GET /api/v1/student/tasks` lists unlocked tasks with subject name and
+  question count.
+- `GET /api/v1/student/tasks/{id}` returns the task questions for practice.
+  `correctAnswer` and `explanation` are omitted from question responses.
+- `POST /api/v1/student/tasks/{id}/check` with
+  `{"questionId":"...","answer":"..."}` checks one answer and returns
+  `correct`, `correctAnswer` and `explanation`. Multiple-choice answers must
+  match an option exactly; short answers ignore case and outer whitespace.
+  Locked tasks and questions outside the task return `404`.
+- `POST /api/v1/student/tasks/{id}/attempts` records a completed attempt with
+  `{"answers":[{"questionId":"...","answer":"..."}]}`. Every task question must
+  be answered exactly once. The backend evaluates the answers and returns the
+  saved attempt with `attemptNumber`, `correctCount`, `totalQuestions`,
+  `percent`, `completedAt` and per-question results. Students can submit as many
+  attempts as they like; each one is stored.
+- `GET /api/v1/student/tasks/{id}/attempts` lists the student's attempts for an
+  unlocked task, newest first. `GET /api/v1/student/attempts` lists all of the
+  student's recorded attempts. The task list also includes `attemptCount`,
+  `bestPercent`, `lastPercent` and `lastAttemptAt` for each unlocked set.
+
+Attempts keep a snapshot of the task title, subject and evaluated answers, so
+the student's practice record remains visible in the Progress section even if a
+set is later locked or removed.
+
+Locked tasks and tasks for other classrooms are hidden and return `404` on
+detail. Example demo student: `demo.asha.rao` is enrolled in Grade 7
+Mathematics, whose seed subjects are Mathematics, Science and General Knowledge.
+Unlocking a task set through the classroom endpoint makes it visible to that
+student.
 
 ### Create a student and enroll them in Grade 7
 

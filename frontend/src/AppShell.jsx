@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from './Icons'
 import { TeacherClassrooms, TeacherStudents } from './TeacherWorkspace'
+import StudentPractice from './StudentPractice'
+import StudentProgress from './StudentProgress'
 
 const ROLE_CONFIG = {
   STUDENT: {
@@ -10,8 +12,8 @@ const ROLE_CONFIG = {
     greeting: 'Pick up where you left off and keep building your skills.',
     sections: [
       { key: 'overview', label: 'Overview', icon: 'home', title: 'Overview', summary: 'A quick view of your learning space.' },
-      { key: 'practice', label: 'Practice', icon: 'book', title: 'Guided practice', summary: 'Guided practice sets, questions and AI hints will live here.' },
-      { key: 'progress', label: 'Progress', icon: 'chart', title: 'My progress', summary: 'Completed practice, scores and mastery trends will live here.' },
+      { key: 'practice', label: 'Practice', icon: 'book', title: 'Practice', summary: 'Answer the plain Q&A sets your teacher has unlocked for your classroom.' },
+      { key: 'progress', label: 'Progress', icon: 'chart', title: 'My progress', summary: 'Review every completed practice attempt and your scores.' },
     ],
   },
   TEACHER: {
@@ -21,7 +23,7 @@ const ROLE_CONFIG = {
     greeting: 'Your classroom workspace is ready for the next step.',
     sections: [
       { key: 'overview', label: 'Overview', icon: 'home', title: 'Overview', summary: 'A quick view of your teaching workspace.' },
-      { key: 'classrooms', label: 'Classrooms', icon: 'school', title: 'Classrooms', summary: 'Create classrooms, review rosters and manage enrollments.' },
+      { key: 'classrooms', label: 'Classrooms', icon: 'school', title: 'Classrooms', summary: 'Create classrooms, manage rosters, assign subjects and unlock task sets.' },
       { key: 'students', label: 'Students', icon: 'student', title: 'Students', summary: 'Find students, review parent links and follow progress.' },
     ],
   },
@@ -206,7 +208,11 @@ export default function AppShell({ user, onSignOut, signingOut }) {
             ? <TeacherClassrooms onNavigate={navigate}/>
             : activePage === 'students' && user.role === 'TEACHER'
               ? <TeacherStudents onNavigate={navigate}/>
-              : <PlaceholderSection section={activeSection} config={config} onBack={() => navigate('overview')}/>}
+              : activePage === 'practice' && user.role === 'STUDENT'
+                ? <StudentPractice/>
+                : activePage === 'progress' && user.role === 'STUDENT'
+                  ? <StudentProgress onNavigate={navigate}/>
+                  : <PlaceholderSection section={activeSection} config={config} onBack={() => navigate('overview')}/>}
       </section>
     </main>
 

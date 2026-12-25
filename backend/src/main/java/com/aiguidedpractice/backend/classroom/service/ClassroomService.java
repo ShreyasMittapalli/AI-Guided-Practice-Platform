@@ -18,6 +18,12 @@ import com.aiguidedpractice.backend.classroom.domain.Classroom;
 import com.aiguidedpractice.backend.classroom.domain.Enrollment;
 import com.aiguidedpractice.backend.classroom.repo.ClassroomRepository;
 import com.aiguidedpractice.backend.classroom.repo.EnrollmentRepository;
+import com.aiguidedpractice.backend.learning.domain.PracticeTask;
+import com.aiguidedpractice.backend.learning.domain.Subject;
+import com.aiguidedpractice.backend.learning.domain.TaskUnlock;
+import com.aiguidedpractice.backend.learning.repo.PracticeTaskRepository;
+import com.aiguidedpractice.backend.learning.repo.SubjectRepository;
+import com.aiguidedpractice.backend.learning.repo.TaskUnlockRepository;
 import com.aiguidedpractice.backend.people.domain.ParentContact;
 import com.aiguidedpractice.backend.people.domain.ParentLink;
 import com.aiguidedpractice.backend.people.domain.Role;
@@ -41,28 +47,40 @@ public class ClassroomService {
     private final UserRepository users;
     private final ParentLinkRepository links;
     private final ParentContactRepository contacts;
+    private final SubjectRepository subjects;
+    private final PracticeTaskRepository tasks;
+    private final TaskUnlockRepository taskUnlocks;
 
     public ClassroomService(ClassroomRepository classrooms, EnrollmentRepository enrollments,
                             PeopleService people, UserRepository users, ParentLinkRepository links,
-                            ParentContactRepository contacts) {
+                            ParentContactRepository contacts, SubjectRepository subjects,
+                            PracticeTaskRepository tasks, TaskUnlockRepository taskUnlocks) {
         this.classrooms = classrooms;
         this.enrollments = enrollments;
         this.people = people;
         this.users = users;
         this.links = links;
         this.contacts = contacts;
+        this.subjects = subjects;
+        this.tasks = tasks;
+        this.taskUnlocks = taskUnlocks;
     }
 
     public record ParentView(String id, String fullName, String phone, String email) {
     }
 
+    public record SubjectView(String id, String name, String description) {
+    }
+
     public record RosterStudent(String id, String username, String fullName, List<ParentView> parents) {
     }
 
-    public record ClassroomSummary(String id, String teacherId, String name, long studentCount) {
+    public record ClassroomSummary(String id, String teacherId, String name, List<SubjectView> subjects,
+                                   long studentCount) {
     }
 
-    public record ClassroomDetail(String id, String teacherId, String name, List<RosterStudent> students) {
+    public record ClassroomDetail(String id, String teacherId, String name, List<SubjectView> subjects,
+                                  List<RosterStudent> students) {
     }
 
     public record StudentClassroom(String id, String name) {
@@ -73,11 +91,15 @@ public class ClassroomService {
     }
 
     public Classroom create(String teacherId, String name) {
+        return create(teacherId, name, null);
+    }
+
+    public Classroom create(String teacherId, String name, List<String> subjectIds) {
         if (teacherId == null || teacherId.isBlank() || name == null || name.isBlank()) {
             throw new ClassroomException(INVALID, "Teacher ID and classroom name are required");
         }
         people.requireTeacher(teacherId);
-        return classrooms.insert(new Classroom(id(), teacherId, name.strip()));
+        return classrooms.insert(new Classroom(id(), teacherId, name.strip(), validateSubjects(subjectIds)));
     }
 
     public List<ClassroomSummary> list(String teacherId) {
@@ -86,15 +108,18 @@ public class ClassroomService {
         Map<String, Long> counts = owned.isEmpty() ? Map.of()
                 : enrollments.findByClassroomIdIn(owned.stream().map(Classroom::id).toList()).stream()
                 .collect(Collectors.groupingBy(Enrollment::classroomId, Collectors.counting()));
+        Map<String, Subject> subjectById = subjectsById(owned.stream()
+                .flatMap(classroom -> classroom.subjectIds().stream()).toList());
         return owned.stream()
                 .sorted(Comparator.comparing((Classroom c) -> lower(c.name())).thenComparing(Classroom::id))
                 .map(c -> new ClassroomSummary(c.id(), c.teacherId(), c.name(),
-                        counts.getOrDefault(c.id(), 0L)))
+                        subjectViews(c.subjectIds(), subjectById), counts.getOrDefault(c.id(), 0L)))
                 .toList();
     }
 
     public ClassroomDetail detail(String teacherId, String classroomId) {
         Classroom classroom = requireOwned(teacherId, classroomId);
+        Map<String, Subject> subjectById = subjectsById(classroom.subjectIds());
         List<String> studentIds = enrollments.findByClassroomId(classroom.id()).stream()
                 .map(Enrollment::studentId).toList();
         Map<String, User> studentsById = users.findAllById(studentIds).stream()
@@ -108,21 +133,39 @@ public class ClassroomService {
                 .map(u -> new RosterStudent(u.id(), u.username(), u.fullName(),
                         parents.getOrDefault(u.id(), List.of())))
                 .toList();
-        return new ClassroomDetail(classroom.id(), classroom.teacherId(), classroom.name(), roster);
+        return new ClassroomDetail(classroom.id(), classroom.teacherId(), classroom.name(),
+                subjectViews(classroom.subjectIds(), subjectById), roster);
     }
 
+    @Transactional
     public Classroom update(String teacherId, String classroomId, String name) {
+        return update(teacherId, classroomId, name, null);
+    }
+
+    @Transactional
+    public Classroom update(String teacherId, String classroomId, String name, List<String> subjectIds) {
         Classroom classroom = requireOwned(teacherId, classroomId);
-        if (name == null || name.isBlank()) {
+        boolean rename = name != null;
+        boolean reassignSubjects = subjectIds != null;
+        if (!rename && !reassignSubjects) {
+            throw new ClassroomException(INVALID, "Classroom name or subjects required");
+        }
+        if (rename && name.isBlank()) {
             throw new ClassroomException(INVALID, "Classroom name is required");
         }
-        return classrooms.save(new Classroom(classroom.id(), classroom.teacherId(), name.strip()));
+        String nextName = rename ? name.strip() : classroom.name();
+        List<String> nextSubjects = reassignSubjects ? validateSubjects(subjectIds) : classroom.subjectIds();
+        if (reassignSubjects) {
+            pruneUnlocks(classroom.id(), nextSubjects);
+        }
+        return classrooms.save(new Classroom(classroom.id(), classroom.teacherId(), nextName, nextSubjects));
     }
 
     @Transactional
     public void delete(String teacherId, String classroomId) {
         Classroom classroom = requireOwned(teacherId, classroomId);
         enrollments.deleteByClassroomId(classroom.id());
+        taskUnlocks.deleteByClassroomId(classroom.id());
         classrooms.delete(classroom);
     }
 
@@ -222,6 +265,55 @@ public class ClassroomService {
         result.values().forEach(list -> list.sort(
                 Comparator.comparing((ParentView p) -> lower(p.fullName())).thenComparing(ParentView::id)));
         return result;
+    }
+
+    private List<String> validateSubjects(Collection<String> subjectIds) {
+        if (subjectIds == null) return List.of();
+        List<String> normalized = subjectIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(value -> !value.isEmpty())
+                .distinct()
+                .toList();
+        if (normalized.isEmpty()) return List.of();
+        Set<String> found = subjects.findAllById(normalized).stream()
+                .map(Subject::id)
+                .collect(Collectors.toSet());
+        for (String subjectId : normalized) {
+            if (!found.contains(subjectId)) {
+                throw new ClassroomException(INVALID, "Subject not found: " + subjectId);
+            }
+        }
+        return normalized;
+    }
+
+    private Map<String, Subject> subjectsById(Collection<String> subjectIds) {
+        List<String> ids = subjectIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        return subjects.findAllById(ids).stream()
+                .collect(Collectors.toMap(Subject::id, Function.identity()));
+    }
+
+    private static List<SubjectView> subjectViews(List<String> subjectIds, Map<String, Subject> subjectById) {
+        return subjectIds.stream()
+                .map(subjectById::get)
+                .filter(Objects::nonNull)
+                .map(subject -> new SubjectView(subject.id(), subject.name(), subject.description()))
+                .toList();
+    }
+
+    private void pruneUnlocks(String classroomId, List<String> subjectIds) {
+        List<TaskUnlock> unlocks = taskUnlocks.findByClassroomId(classroomId);
+        if (unlocks.isEmpty()) return;
+        Set<String> taskIds = unlocks.stream().map(TaskUnlock::taskId).collect(Collectors.toSet());
+        Set<String> stillAssigned = tasks.findAllById(taskIds).stream()
+                .filter(task -> subjectIds.contains(task.subjectId()))
+                .map(PracticeTask::id)
+                .collect(Collectors.toSet());
+        List<TaskUnlock> stale = unlocks.stream()
+                .filter(unlock -> !stillAssigned.contains(unlock.taskId()))
+                .toList();
+        if (!stale.isEmpty()) taskUnlocks.deleteAll(stale);
     }
 
     private Enrollment enrollStudent(String classroomId, String studentId) {

@@ -81,6 +81,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/password").authenticated()
                         .requestMatchers("/api/v1/classrooms/**", "/api/v1/students/**")
                         .hasRole("TEACHER")
+                        .requestMatchers("/api/v1/tasks/**")
+                        .hasRole("TEACHER")
+                        .requestMatchers("/api/v1/student/**")
+                        .hasRole("STUDENT")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
                         .jwt(j -> j.jwtAuthenticationConverter(converter))

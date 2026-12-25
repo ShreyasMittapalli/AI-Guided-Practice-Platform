@@ -20,10 +20,10 @@ public class ClassroomController {
         this.classrooms = classrooms;
     }
 
-    public record CreateClassroomRequest(String name) {
+    public record CreateClassroomRequest(String name, List<String> subjectIds) {
     }
 
-    public record UpdateClassroomRequest(String name) {
+    public record UpdateClassroomRequest(String name, List<String> subjectIds) {
     }
 
     public record EnrollRequest(String studentId) {
@@ -38,7 +38,7 @@ public class ClassroomController {
     @ResponseStatus(HttpStatus.CREATED)
     public Classroom create(@AuthenticationPrincipal Jwt jwt,
                             @RequestBody CreateClassroomRequest request) {
-        return classrooms.create(jwt.getSubject(), request.name());
+        return classrooms.create(jwt.getSubject(), request.name(), request.subjectIds());
     }
 
     @GetMapping("/{id}")
@@ -50,7 +50,7 @@ public class ClassroomController {
     @PatchMapping("/{id}")
     public Classroom update(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
                             @RequestBody UpdateClassroomRequest request) {
-        return classrooms.update(jwt.getSubject(), id, request.name());
+        return classrooms.update(jwt.getSubject(), id, request.name(), request.subjectIds());
     }
 
     @DeleteMapping("/{id}")
