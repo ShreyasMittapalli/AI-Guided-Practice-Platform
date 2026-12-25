@@ -1,5 +1,8 @@
 package com.aiguidedpractice.backend.learning.service;
 
+import com.aiguidedpractice.backend.tutor.service.TutorService;
+import com.aiguidedpractice.backend.tutor.domain.TutorSession;
+import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -46,6 +49,7 @@ public class StudentPracticeService {
     private final TaskAttemptRepository attempts;
     private final PeopleService people;
     private final PracticeJournal journal;
+    private final TutorService tutor;
 
     public record StudentTaskSummary(String id, String subjectId, String subjectName,
                                      String title, String description, int questionCount,
@@ -87,7 +91,8 @@ public class StudentPracticeService {
     public StudentPracticeService(EnrollmentRepository enrollments, ClassroomRepository classrooms,
                                   PracticeTaskRepository tasks, SubjectRepository subjects,
                                   TaskUnlockRepository taskUnlocks, TaskAttemptRepository attempts,
-                                  PeopleService people, PracticeJournal journal) {
+                                  PeopleService people, PracticeJournal journal, TutorService tutor) {
+        this.tutor = tutor;
         this.journal = journal;
         this.enrollments = enrollments;
         this.classrooms = classrooms;
@@ -158,7 +163,7 @@ public class StudentPracticeService {
                 .orElseThrow(() -> new TaskException(NOT_FOUND, "Question not found"));
         String submitted = answer.strip();
         boolean correct = isCorrect(question, submitted);
-        var turn = journal.append(studentId, taskId, currentRun(studentId, taskId, attemptNumber),
+        var turn = tutor.append(studentId, taskId, currentRun(studentId, taskId, attemptNumber),
                 question, requestId, submitted, correct);
         return new AnswerCheck(question.id(), correct, correct ? question.correctAnswer() : null,
                 correct ? question.explanation() : null, turn);
@@ -167,11 +172,9 @@ public class StudentPracticeService {
     public PracticeJournal.Turn chat(String student, String taskId, String questionId,
                                      String requestId, String text, Integer attemptNumber) {
         people.requireStudent(student);
-        Question q = requireAccessibleTask(student, taskId).questions().stream()
-                .filter(item -> item.id().equals(questionId)).findFirst()
-                .orElseThrow(() -> new TaskException(NOT_FOUND, "Question not found"));
+        Question q = requireAccessibleQuestion(student, taskId, questionId);
         if (attemptNumber == null) throw new TaskException(INVALID, "Attempt number required");
-        return journal.append(student, taskId, currentRun(student, taskId, attemptNumber),
+        return tutor.append(student, taskId, currentRun(student, taskId, attemptNumber),
                 q, requestId, text, null);
     }
 
@@ -186,6 +189,31 @@ public class StudentPracticeService {
         return run;
     }
 
+    public TutorService.Conversation openTutor(String student, String task, String question, Integer attempt) {
+        people.requireStudent(student);
+        requireAccessibleQuestion(student, task, question);
+        return tutor.history(tutor.resume(student, task, currentRun(student, task, attempt), question));
+    }
+
+    public TutorService.Conversation tutorHistory(String student, String sessionId) {
+        people.requireStudent(student);
+        TutorSession session = tutor.owned(student, sessionId);
+        requireAccessibleQuestion(student, session.taskId(), session.questionId());
+        return tutor.history(session);
+    }
+
+    public PracticeJournal.Turn sendTurn(String student, String sessionId, String requestId, String text) {
+        TutorSession session = tutor.owned(student, sessionId);
+        return chat(student, session.taskId(), session.questionId(), requestId, text, session.attemptNumber());
+    }
+
+    private Question requireAccessibleQuestion(String student, String taskId, String questionId) {
+        return requireAccessibleTask(student, taskId).questions().stream()
+                .filter(item -> item.id().equals(questionId)).findFirst()
+                .orElseThrow(() -> new TaskException(NOT_FOUND, "Question not found"));
+    }
+
+    @Transactional
     public StudentAttemptDetail submitAttempt(String studentId, String taskId,
                                               SubmitAttemptRequest request) {
         people.requireStudent(studentId);
@@ -241,6 +269,7 @@ public class StudentPracticeService {
                 studentId, task.id(), attemptNumber, task.title(), task.subjectId(),
                 subjectName(task.subjectId()), evaluated, correctCount, total, percent,
                 Instant.now()));
+        tutor.closeAttempt(studentId, task.id(), attemptNumber);
         return attemptDetail(saved);
     }
 

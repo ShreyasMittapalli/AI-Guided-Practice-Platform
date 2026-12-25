@@ -27,10 +27,18 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
     setSending(true)
     setError('')
     if (pending.current?.text !== text) {
-      pending.current = { questionId, attemptNumber, requestId: crypto.randomUUID(), text }
+      pending.current = { clientTurnId: crypto.randomUUID(), text }
     }
     try {
-      const reply = await apiJson('/api/v1/student/tasks/' + encodeURIComponent(taskId) + '/tutor',
+      let sessionId = last.sessionId
+      // Older unfinished conversations predate tutorSessions. Resume them on first send.
+      if (!sessionId) {
+        const path = '/api/v1/student/tasks/' + encodeURIComponent(taskId)
+          + '/questions/' + encodeURIComponent(questionId) + '/tutor-session'
+        const { session } = await apiJson(path, { method: 'POST', body: { attemptNumber } })
+        sessionId = session.id
+      }
+      const reply = await apiJson('/api/v1/tutor-sessions/' + encodeURIComponent(sessionId) + '/turns',
         { method: 'POST', body: pending.current })
       pending.current = null
       onTurn(reply)

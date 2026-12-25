@@ -620,6 +620,91 @@ class LearningHttpTests {
     }
 
     @Test
+    void sessionsFollowOwnershipChecksAndAttemptLifecycle() throws Exception {
+        String teacherBearer = teacherBearer();
+        String studentBearer = studentBearer("learning.student1");
+        String otherStudentBearer = studentBearer("learning.student2");
+        String unenrolledBearer = studentBearer("learning.student3");
+
+        MvcResult classroom = mvc.perform(post("/api/v1/classrooms").header("Authorization", teacherBearer)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"Grade 7\",\"subjectIds\":[\"subject-math\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String classroomId = idFrom(classroom);
+        mvc.perform(post("/api/v1/classrooms/{id}/enrollments", classroomId)
+                        .header("Authorization", teacherBearer).contentType(APPLICATION_JSON)
+                        .content("{\"studentId\":\"" + STUDENT_ID + "\"}"))
+                .andExpect(status().isCreated());
+
+        String taskId = createTask(teacherBearer, "subject-math", "Addition Practice", true,
+                exampleQuestions());
+        mvc.perform(put("/api/v1/classrooms/{id}/task-sets/{taskId}/unlock", classroomId, taskId)
+                        .header("Authorization", teacherBearer))
+                .andExpect(status().isOk());
+
+        String path = "/api/v1/student/tasks/" + taskId;
+        String open = path + "/questions/q-1/tutor-session";
+        mvc.perform(post(open).header("Authorization", studentBearer)).andExpect(status().isBadRequest());
+        String miss = """
+                {"questionId":"q-1","answer":"3","attemptNumber":1,"requestId":"miss"}
+                """;
+        var result = mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(miss)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.turn.sessionId").isNotEmpty()).andReturn();
+        String id = objectMapper.readTree(result.getResponse().getContentAsString()).at("/turn/sessionId").asText();
+        String session = "/api/v1/tutor-sessions/" + id;
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(open).header("Authorization", studentBearer))
+                    .andExpect(jsonPath("$.session.id").value(id))
+                    .andExpect(jsonPath("$.session.status").value("ACTIVE"))
+                    .andExpect(jsonPath("$.turns", hasSize(1)));
+        }
+        String message = """
+                {"clientTurnId":"turn1","text":"Help me"}
+                """;
+        mvc.perform(get(session)).andExpect(status().isUnauthorized());
+        mvc.perform(get(session).header("Authorization", teacherBearer)).andExpect(status().isForbidden());
+        mvc.perform(get(session).header("Authorization", otherStudentBearer)).andExpect(status().isNotFound());
+        mvc.perform(post(session + "/turns").header("Authorization", otherStudentBearer)
+                .contentType(APPLICATION_JSON).content(message)).andExpect(status().isNotFound());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(session + "/turns").header("Authorization", studentBearer)
+                    .contentType(APPLICATION_JSON).content(message)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sequence").value(2)).andExpect(jsonPath("$.sessionId").value(id));
+        }
+        mvc.perform(post(session + "/turns").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(message.replace("Help me", "Changed")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(miss.replace("\"3\"", "\"4\"").replace("miss","retry")))
+                .andExpect(jsonPath("$.correct").value(true));
+        mvc.perform(get(session).header("Authorization", studentBearer))
+                .andExpect(jsonPath("$.session.status").value("SOLVED")).andExpect(jsonPath("$.turns", hasSize(3)));
+        mvc.perform(post(session + "/turns").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(message.replace("turn1","turn2")))
+                .andExpect(status().isBadRequest());
+        var second = mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(miss.replace("q-1","q-2").replace("miss","other")))
+                .andExpect(status().isOk()).andReturn();
+        String secondId = objectMapper.readTree(second.getResponse().getContentAsString()).at("/turn/sessionId").asText();
+        mvc.perform(post(path + "/attempts").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content("""
+                {"answers":[{"questionId":"q-1","answer":"4"},{"questionId":"q-2","answer":"3"}]}
+                """)).andExpect(status().isCreated());
+        mvc.perform(get("/api/v1/tutor-sessions/" + secondId).header("Authorization", studentBearer))
+                .andExpect(jsonPath("$.session.status").value("CLOSED"));
+        mvc.perform(post(open).header("Authorization", studentBearer)).andExpect(status().isBadRequest());
+        mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(miss.replace(":1,",":2,").replace("miss","retake")))
+                .andExpect(jsonPath("$.turn.sequence").value(1))
+                .andExpect(jsonPath("$.turn.sessionId").value(org.hamcrest.Matchers.not(id)));
+        mvc.perform(delete("/api/v1/classrooms/{id}/task-sets/{taskId}/unlock", classroomId, taskId)
+                .header("Authorization", teacherBearer)).andExpect(status().isNoContent());
+        mvc.perform(get(session).header("Authorization", studentBearer)).andExpect(status().isNotFound());
+    }
+
+    @Test
     void guidedPracticeStoresHintsAndChatPerStudentAndRetake() throws Exception {
         String teacherBearer = teacherBearer();
         String studentBearer = studentBearer("learning.student1");

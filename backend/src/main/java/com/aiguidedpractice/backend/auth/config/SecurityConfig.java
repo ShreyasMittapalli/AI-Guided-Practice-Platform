@@ -83,7 +83,7 @@ public class SecurityConfig {
                         .hasRole("TEACHER")
                         .requestMatchers("/api/v1/tasks/**")
                         .hasRole("TEACHER")
-                        .requestMatchers("/api/v1/student/**")
+                        .requestMatchers("/api/v1/student/**", "/api/v1/tutor-sessions/**")
                         .hasRole("STUDENT")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o

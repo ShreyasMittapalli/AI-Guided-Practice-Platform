@@ -944,10 +944,23 @@ Behavior:
 
 ### Guided practice and MongoDB
 
+Phase 1 uses a local, synchronous tutor. StudentPracticeService checks enrollment, task access and grading. TutorService manages session state and request replay. LocalTutorClient implements TutorClient for offline prompts. PracticeJournal reads and inserts turns only. A future remote client will need separate transactions before and after the network call.
+
+A wrong check creates an ACTIVE session and stores its first hint in the same MongoDB transaction. The check response includes turn.sessionId. A correct retry marks the session SOLVED. Finishing the set closes any remaining ACTIVE sessions as CLOSED. Both terminal states preserve history. Correct first tries create only a check record.
+
+| Student endpoint | Behavior |
+|---|---|
+| POST `/api/v1/student/tasks/{taskId}/questions/{questionId}/tutor-session` | Open or resume after a miss. Optional body `{"attemptNumber":1}`. Returns session and turns. |
+| POST `/api/v1/tutor-sessions/{id}/turns` | Send `{"clientTurnId":"unique-id","text":"Help me"}`. Returns the saved turn. Reuse the ID for retries only. |
+| GET `/api/v1/tutor-sessions/{id}` | Read the owner's session and ordered transcript while task access remains valid. |
+
+MongoDB enforces one tutorSessions entry per studentId, taskId, attemptNumber and questionId. Turn history uses those same fields to include older entries without sessionId. The panel resumes legacy unfinished chats on first send. Earlier completed sets are left unchanged.
+
+
 A wrong check opens the tutor automatically. The local tutor uses teacher hints and rule-based prompts. No model service or API key is required. The student can chat, retry, or advance with the last checked answer. The completed score uses the last submitted answer per question. Full explanations remain available in the completed review.
 
 - POST `/api/v1/student/tasks/{id}/check` accepts questionId, answer, requestId and attemptNumber. The last two fields are optional for older clients.
-- POST `/api/v1/student/tasks/{id}/tutor` accepts questionId, text (1–1000 characters), requestId and attemptNumber. Requires an incorrect check and current student access.
+- Legacy POST `/api/v1/student/tasks/{id}/tutor` accepts questionId, text (1–1000 characters), requestId and attemptNumber. Requires an incorrect check and current student access.
 - GET `/api/v1/student/tasks/{id}` includes attemptNumber and ordered turns for the unfinished run. Reopening restores the first unsolved question.
 - MongoDB `tutorTurns` stores one immutable CHECK or CHAT document per exchange. Fields include studentId, taskId, attemptNumber, questionId, sequence, requestId, studentText, tutorText, correct and createdAt. A correct check has no tutor reply. Unique indexes protect per-question ordering and per-student/task request IDs. Retry a failed send with the same ID.
 - Completing a set advances the attempt number. Earlier conversations remain stored. The existing count-based attempt numbering assumes one active run per student and set. Concurrent set completion still needs atomic numbering.
@@ -1539,7 +1552,7 @@ git log --oneline -5
 
 ### 10.1 Backend test suite
 
-Last verified result: **44 tests, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
+Last verified result: **45 tests, 0 failures, 0 errors, 0 skipped** (`mvn test` from `backend/`).
 
 | Test class | Tests | Coverage |
 |---|---:|---|
@@ -1686,7 +1699,7 @@ Test infrastructure:
 - [ ] Create `backend/.env` with a 32+ byte `JWT_SECRET`.
 - [ ] Run seed order: `seed-demo.ps1` → `seed-learning.ps1` → optional `seed-net-questions.ps1` → `seed-auth.ps1`.
 - [ ] Run backend (`cd backend; mvn spring-boot:run`) and frontend (`cd frontend; npm run dev`).
-- [ ] Verify `mvn test` (44 tests) and `npm run build`.
+- [ ] Verify `mvn test` (45 tests) and `npm run build`.
 - [ ] Review §11 for known limitations before changing student access or attempt behavior.
 - [ ] Keep `docs/IMPLEMENTATION.md` updated as the implementation evolves.
 
