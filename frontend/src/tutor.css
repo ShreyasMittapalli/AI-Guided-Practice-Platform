@@ -1,0 +1,22 @@
+.guided-layout { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(310px, 1fr); gap:18px; align-items:start }
+.guided-layout .sp-actions { gap:10px; flex-wrap:wrap }
+.tutor { min-width:0; background:linear-gradient(145deg,#211e42,#111529 58%); border:1px solid #534980; border-radius:20px; padding:18px; color:#eeeaff }
+.tutor-head, .tutor-tools button { background:none; border:0; color:#c7bdff; cursor:pointer }
+.tutor-head { display:flex; justify-content:space-between; align-items:center; width:100%; padding:4px 0 }
+.tutor-head strong { font-size:17px }
+.tutor-log { display:flex; flex-direction:column; max-height:320px; overflow:auto; gap:12px; padding:16px 4px 8px 0; scrollbar-color:#574880 transparent }
+.tutor-log p { align-self:flex-start; margin:0; padding:12px 14px; border-radius:4px 15px 15px; background:#302958; max-width:94%; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.55; font-size:14px }
+.tutor-log .tutor-mine { align-self:flex-end; background:#192c45; border-radius:15px 4px 15px 15px }
+.tutor-log b { display:block; color:#cebfff; font-size:12px; margin-bottom:3px }
+.tutor-mine b { color:#9edaff }
+.tutor-tools, .tutor form { display:flex; gap:8px; margin:12px 0 }
+.tutor-tools button { border:1px solid #514979; border-radius:18px; padding:8px 12px; font-size:13px }
+.tutor input { min-width:0; flex:1; background:#0b1021; color:white; border:1px solid #4a486d; padding:12px; font-size:16px; border-radius:12px }
+.tutor small { color:#b6b7d4 }
+.tutor-done { color:#9ee8cd }
+.tutor button:disabled { opacity:.55; cursor:default }
+@media(max-width: 960px) {
+  .guided-layout { grid-template-columns:minmax(0,1fr); gap:12px }
+  .tutor-log { max-height:230px }
+  .tutor { padding:14px }
+}

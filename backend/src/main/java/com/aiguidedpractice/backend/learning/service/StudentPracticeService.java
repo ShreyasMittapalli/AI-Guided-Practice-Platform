@@ -45,6 +45,7 @@ public class StudentPracticeService {
     private final TaskUnlockRepository taskUnlocks;
     private final TaskAttemptRepository attempts;
     private final PeopleService people;
+    private final PracticeJournal journal;
 
     public record StudentTaskSummary(String id, String subjectId, String subjectName,
                                      String title, String description, int questionCount,
@@ -57,11 +58,12 @@ public class StudentPracticeService {
     }
 
     public record StudentTaskDetail(String id, String subjectId, String subjectName,
-                                    String title, String description, List<StudentQuestion> questions) {
+                                    String title, String description, List<StudentQuestion> questions,
+                                    int attemptNumber, List<PracticeJournal.Turn> turns) {
     }
 
     public record AnswerCheck(String questionId, boolean correct, String correctAnswer,
-                              String explanation) {
+                              String explanation, PracticeJournal.Turn turn) {
     }
 
     public record AttemptAnswerInput(String questionId, String answer) {
@@ -85,7 +87,8 @@ public class StudentPracticeService {
     public StudentPracticeService(EnrollmentRepository enrollments, ClassroomRepository classrooms,
                                   PracticeTaskRepository tasks, SubjectRepository subjects,
                                   TaskUnlockRepository taskUnlocks, TaskAttemptRepository attempts,
-                                  PeopleService people) {
+                                  PeopleService people, PracticeJournal journal) {
+        this.journal = journal;
         this.enrollments = enrollments;
         this.classrooms = classrooms;
         this.tasks = tasks;
@@ -132,14 +135,15 @@ public class StudentPracticeService {
         String subjectName = subjectName(task.subjectId());
         List<StudentQuestion> questions = task.questions().stream()
                 .map(question -> new StudentQuestion(question.id(), question.type(),
-                        question.prompt(), question.options(), question.hint()))
+                        question.prompt(), question.options(), null))
                 .toList();
+        int run = nextAttempt(studentId, taskId);
         return new StudentTaskDetail(task.id(), task.subjectId(), subjectName, task.title(),
-                task.description(), questions);
+                task.description(), questions, run, journal.history(studentId, taskId, run));
     }
 
     public AnswerCheck checkAnswer(String studentId, String taskId,
-                                   String questionId, String answer) {
+                                   String questionId, String answer, String requestId, Integer attemptNumber) {
         people.requireStudent(studentId);
         PracticeTask task = requireAccessibleTask(studentId, taskId);
         if (questionId == null || questionId.isBlank()) {
@@ -153,8 +157,33 @@ public class StudentPracticeService {
                 .findFirst()
                 .orElseThrow(() -> new TaskException(NOT_FOUND, "Question not found"));
         String submitted = answer.strip();
-        return new AnswerCheck(question.id(), isCorrect(question, submitted),
-                question.correctAnswer(), question.explanation());
+        boolean correct = isCorrect(question, submitted);
+        var turn = journal.append(studentId, taskId, currentRun(studentId, taskId, attemptNumber),
+                question, requestId, submitted, correct);
+        return new AnswerCheck(question.id(), correct, correct ? question.correctAnswer() : null,
+                correct ? question.explanation() : null, turn);
+    }
+
+    public PracticeJournal.Turn chat(String student, String taskId, String questionId,
+                                     String requestId, String text, Integer attemptNumber) {
+        people.requireStudent(student);
+        Question q = requireAccessibleTask(student, taskId).questions().stream()
+                .filter(item -> item.id().equals(questionId)).findFirst()
+                .orElseThrow(() -> new TaskException(NOT_FOUND, "Question not found"));
+        if (attemptNumber == null) throw new TaskException(INVALID, "Attempt number required");
+        return journal.append(student, taskId, currentRun(student, taskId, attemptNumber),
+                q, requestId, text, null);
+    }
+
+    private int nextAttempt(String student, String task) {
+        return (int) attempts.countByStudentIdAndTaskId(student, task) + 1;
+    }
+
+    private int currentRun(String student, String task, Integer expected) {
+        int run = nextAttempt(student, task);
+        if (expected != null && expected != run)
+            throw new TaskException(INVALID, "This attempt has ended. Reopen the set.");
+        return run;
     }
 
     public StudentAttemptDetail submitAttempt(String studentId, String taskId,

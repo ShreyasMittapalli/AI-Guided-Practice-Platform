@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import TutorPanel from './TutorPanel'
 import { Icon } from './Icons'
 import { apiJson } from './api'
 
@@ -68,7 +69,7 @@ export default function StudentPractice() {
   return <div className="tw-page">
     <div className="shell-section-head tw-head">
       <div>
-        <div className="section-kicker"><span/> PLAIN Q&amp;A PRACTICE</div>
+        <div className="section-kicker"><span/> GUIDED PRACTICE</div>
         <h1 className="shell-title tw-title">Practice</h1>
         <p className="shell-muted">Answer the question sets your teacher unlocked for your classroom. Retake any set as many times as you like.</p>
       </div>
@@ -157,6 +158,9 @@ function StudentTaskRunner({ taskId, onBack }) {
   const [finished, setFinished] = useState(false)
   const [attempts, setAttempts] = useState([])
   const [savingAttempt, setSavingAttempt] = useState(false)
+  const pendingCheck = useRef(null)
+  const [turns, setTurns] = useState([])
+  const [sending, setSending] = useState(false)
   const [savedAttempt, setSavedAttempt] = useState(null)
 
   useEffect(() => {
@@ -171,11 +175,22 @@ function StudentTaskRunner({ taskId, onBack }) {
         if (cancelled) return
         setTask(data)
         setAttempts(Array.isArray(history) ? history : [])
-        setIndex(0)
-        setSelected('')
-        setFeedback(null)
+        const historyTurns = data.turns || []
+        setTurns(historyTurns)
+        const checks = new Map(historyTurns.filter(t => t.kind === 'CHECK').map(t => [t.questionId, t]))
+        const restored = data.questions.flatMap(q => {
+          const check = checks.get(q.id)
+          return check ? [{ questionId: q.id, answer: check.studentText, correct: check.correct,
+            correctAnswer: check.correct ? check.studentText : null }] : []
+        })
+        const pending = data.questions.findIndex(q => !checks.get(q.id)?.correct)
+        const position = pending < 0 ? Math.max(0, data.questions.length - 1) : pending
+        const last = restored.find(r => r.questionId === data.questions[position]?.id)
+        setIndex(position)
+        setSelected(last?.answer || '')
+        setFeedback(last || null)
         setSubmitError('')
-        setResults([])
+        setResults(restored)
         setFinished(false)
         setSavingAttempt(false)
         setSavedAttempt(null)
@@ -229,6 +244,8 @@ function StudentTaskRunner({ taskId, onBack }) {
   const bestBefore = bestPercentOf(attempts)
 
   function restart() {
+    setTurns([])
+    setReloadKey(value => value + 1)
     setIndex(0)
     setSelected('')
     setFeedback(null)
@@ -348,7 +365,11 @@ function StudentTaskRunner({ taskId, onBack }) {
 
   const current = questions[index]
   const isChoice = current.type === 'MULTIPLE_CHOICE'
-  const canSubmit = Boolean(selected.trim()) && !checking && !feedback
+  const conversation = turns.filter(t => t.questionId === current.id)
+  const guided = conversation.some(t => t.tutorText)
+  const busy = checking || sending || savingAttempt
+  const canSubmit = Boolean(selected.trim()) && !busy && !feedback?.correct
+    && feedback?.answer !== selected.trim()
 
   async function submitAnswer(event) {
     event.preventDefault()
@@ -356,10 +377,15 @@ function StudentTaskRunner({ taskId, onBack }) {
     setChecking(true)
     setSubmitError('')
     try {
+      if (pendingCheck.current?.answer !== selected || pendingCheck.current?.questionId !== current.id) {
+        pendingCheck.current = { questionId: current.id, answer: selected, requestId: crypto.randomUUID(),
+          attemptNumber: task.attemptNumber }
+      }
       const response = await apiJson(`/api/v1/student/tasks/${encodeURIComponent(task.id)}/check`, {
         method: 'POST',
-        body: { questionId: current.id, answer: selected },
+        body: pendingCheck.current,
       })
+      pendingCheck.current = null
       const result = {
         questionId: current.id,
         prompt: current.prompt,
@@ -370,7 +396,8 @@ function StudentTaskRunner({ taskId, onBack }) {
         explanation: response.explanation || '',
       }
       setFeedback(result)
-      setResults(previous => [...previous, result])
+      setTurns(previous => [...previous, response.turn])
+      setResults(previous => [...previous.filter(r => r.questionId !== current.id), result])
     } catch (err) {
       setSubmitError(err.message || 'Could not check your answer.')
     } finally {
@@ -393,7 +420,7 @@ function StudentTaskRunner({ taskId, onBack }) {
     <div className="sp-runner-head">
       <div>
         <button type="button" className="tw-back-link" onClick={onBack}>← All practice sets</button>
-        <div className="section-kicker"><span/> {String(task.subjectName || '').toUpperCase()} · PLAIN Q&amp;A</div>
+        <div className="section-kicker"><span/> {String(task.subjectName || '').toUpperCase()} · GUIDED PRACTICE</div>
         <h1 className="shell-title tw-title">{task.title}</h1>
         <p className="sp-runner-meta">
           Attempt {attempts.length + 1}
@@ -411,6 +438,7 @@ function StudentTaskRunner({ taskId, onBack }) {
       <span style={{ width: `${((index + (feedback ? 1 : 0)) / total) * 100}%` }}/>
     </div>
 
+    <div className={guided ? 'guided-layout' : ''}>
     <section className="sp-question-card">
       <div className="sp-question-index">Question {index + 1}</div>
       <h2 className="sp-question-prompt">{current.prompt}</h2>
@@ -419,14 +447,14 @@ function StudentTaskRunner({ taskId, onBack }) {
           ? <div className="sp-options" role="radiogroup" aria-label="Answer options">
               {(current.options || []).map((option, optionIndex) => {
                 let className = 'sp-option'
-                if (feedback) {
+                if (feedback && feedback.answer === selected) {
                   if (option === feedback.correctAnswer) className += ' correct'
                   else if (option === selected) className += ' wrong'
                 } else if (option === selected) {
                   className += ' selected'
                 }
                 return <button key={`${current.id}-${optionIndex}`} type="button" className={className}
-                  disabled={Boolean(feedback) || checking} aria-pressed={option === selected}
+                  disabled={Boolean(feedback?.correct) || busy} aria-pressed={option === selected}
                   onClick={() => setSelected(option)}>
                   <span className="sp-option-key" aria-hidden="true">{letterFor(optionIndex)}</span>
                   <span>{option}</span>
@@ -438,7 +466,7 @@ function StudentTaskRunner({ taskId, onBack }) {
               <input id="student-answer-input" value={selected}
                 onChange={event => setSelected(event.target.value)}
                 placeholder="Type your answer" autoComplete="off"
-                disabled={Boolean(feedback) || checking} autoFocus/>
+                disabled={Boolean(feedback?.correct) || busy} autoFocus/>
             </div>}
 
         {submitError && <p className="notice error tw-notice" role="alert">{submitError}</p>}
@@ -446,17 +474,17 @@ function StudentTaskRunner({ taskId, onBack }) {
         {feedback && <div className={`sp-feedback ${feedback.correct ? 'correct' : 'wrong'}`}
           role="status" aria-live="polite">
           <strong>{feedback.correct ? 'Correct!' : 'Not quite.'}</strong>
-          {!feedback.correct && <p>Correct answer: <strong>{feedback.correctAnswer}</strong></p>}
+          {!feedback.correct && <p>Use the hint to try again, or keep your last answer and move on.</p>}
           {feedback.correct && !feedback.explanation && <p>Nice work.</p>}
           {feedback.explanation && <p>{feedback.explanation}</p>}
         </div>}
 
         <div className="sp-actions">
-          {!feedback
-            ? <button type="submit" className="tw-primary-button" disabled={!canSubmit}>
-                {checking ? 'Checking…' : 'Check answer'}
-              </button>
-            : <button type="button" className="tw-primary-button" onClick={nextQuestion} disabled={savingAttempt}>
+          {!feedback?.correct && <button type="submit" className="tw-primary-button" disabled={!canSubmit}>
+                {checking ? 'Checking…' : feedback ? 'Check again' : 'Check answer'}
+              </button>}
+          {feedback && <button type="button" className={feedback.correct ? 'tw-primary-button' : 'tw-secondary-button'}
+                onClick={nextQuestion} disabled={busy || feedback.answer !== selected.trim()}>
                 {index + 1 >= total
                   ? (savingAttempt ? 'Saving attempt…' : 'See results')
                   : 'Next question'}
@@ -465,5 +493,9 @@ function StudentTaskRunner({ taskId, onBack }) {
         </div>
       </form>
     </section>
+    {guided && <TutorPanel key={current.id} turns={conversation} solved={feedback?.correct}
+      taskId={taskId} attemptNumber={task.attemptNumber} questionId={current.id}
+      busy={busy} setSending={setSending} onTurn={turn => setTurns(old => [...old, turn])}/>}
+    </div>
   </div>
 }

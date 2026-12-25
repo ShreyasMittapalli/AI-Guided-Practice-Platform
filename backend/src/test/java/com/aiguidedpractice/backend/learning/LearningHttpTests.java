@@ -477,7 +477,7 @@ class LearningHttpTests {
                 .andExpect(jsonPath("$.questions[0].id").value("q-1"))
                 .andExpect(jsonPath("$.questions[0].prompt").value("What is 2 + 2?"))
                 .andExpect(jsonPath("$.questions[0].options", hasSize(3)))
-                .andExpect(jsonPath("$.questions[0].hint").value("Count on from 2."))
+                .andExpect(jsonPath("$.questions[0].hint").doesNotExist())
                 .andExpect(jsonPath("$.questions[0].correctAnswer").doesNotExist())
                 .andExpect(jsonPath("$.questions[0].explanation").doesNotExist());
         mvc.perform(get("/api/v1/student/tasks/{id}", draftTaskId)
@@ -497,8 +497,9 @@ class LearningHttpTests {
                         .content("{\"questionId\":\"q-1\",\"answer\":\"3\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.correct").value(false))
-                .andExpect(jsonPath("$.correctAnswer").value("4"))
-                .andExpect(jsonPath("$.explanation").value("Four is two more than two."));
+                .andExpect(jsonPath("$.correctAnswer").doesNotExist())
+                .andExpect(jsonPath("$.explanation").doesNotExist())
+                .andExpect(jsonPath("$.turn.tutorText").value("Count on from 2."));
         mvc.perform(post("/api/v1/student/tasks/{id}/check", mathTaskId)
                         .header("Authorization", studentBearer).contentType(APPLICATION_JSON)
                         .content("{\"questionId\":\"q-2\",\"answer\":\" 4 \"}"))
@@ -616,6 +617,70 @@ class LearningHttpTests {
         mvc.perform(get("/api/v1/student/tasks").header("Authorization", studentBearer))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void guidedPracticeStoresHintsAndChatPerStudentAndRetake() throws Exception {
+        String teacherBearer = teacherBearer();
+        String studentBearer = studentBearer("learning.student1");
+        String otherStudentBearer = studentBearer("learning.student2");
+        String unenrolledBearer = studentBearer("learning.student3");
+
+        MvcResult classroom = mvc.perform(post("/api/v1/classrooms").header("Authorization", teacherBearer)
+                        .contentType(APPLICATION_JSON)
+                        .content("{\"name\":\"Grade 7\",\"subjectIds\":[\"subject-math\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String classroomId = idFrom(classroom);
+        mvc.perform(post("/api/v1/classrooms/{id}/enrollments", classroomId)
+                        .header("Authorization", teacherBearer).contentType(APPLICATION_JSON)
+                        .content("{\"studentId\":\"" + STUDENT_ID + "\"}"))
+                .andExpect(status().isCreated());
+
+        String taskId = createTask(teacherBearer, "subject-math", "Addition Practice", true,
+                exampleQuestions());
+        mvc.perform(put("/api/v1/classrooms/{id}/task-sets/{taskId}/unlock", classroomId, taskId)
+                        .header("Authorization", teacherBearer))
+                .andExpect(status().isOk());
+
+        String path = "/api/v1/student/tasks/" + taskId;
+        String message = """
+                {"questionId":"q-1","attemptNumber":1,"requestId":"chat1","text":"Can I compare choices?"}
+                """;
+        mvc.perform(post(path + "/tutor").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(message)).andExpect(status().isBadRequest());
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                    .contentType(APPLICATION_JSON).content("""
+                    {"questionId":"q-1","answer":"3","requestId":"check1","attemptNumber":1}
+                    """)).andExpect(status().isOk()).andExpect(jsonPath("$.turn.sequence").value(1))
+                    .andExpect(jsonPath("$.turn.tutorText").value("Count on from 2."))
+                    .andExpect(jsonPath("$.correctAnswer").doesNotExist());
+            mvc.perform(post(path + "/tutor").header("Authorization", studentBearer)
+                    .contentType(APPLICATION_JSON).content(message)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sequence").value(2)).andExpect(jsonPath("$.tutorText").isNotEmpty());
+        }
+        mvc.perform(get(path).header("Authorization", studentBearer)).andExpect(jsonPath("$.turns", hasSize(2)))
+                .andExpect(jsonPath("$.turns[1].studentText").value("Can I compare choices?"));
+        mvc.perform(post(path + "/tutor").header("Authorization", otherStudentBearer)
+                .contentType(APPLICATION_JSON).content(message)).andExpect(status().isNotFound());
+        mvc.perform(post(path + "/tutor").header("Authorization", teacherBearer)
+                .contentType(APPLICATION_JSON).content(message)).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/check").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content("""
+                {"questionId":"q-1","answer":"4","requestId":"retry"}
+                """)).andExpect(jsonPath("$.correct").value(true));
+        mvc.perform(post(path + "/tutor").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content(message.replace("chat1","chat2")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path + "/attempts").header("Authorization", studentBearer)
+                .contentType(APPLICATION_JSON).content("""
+                {"answers":[{"questionId":"q-1","answer":"4"},{"questionId":"q-2","answer":"4"}]}
+                """)).andExpect(status().isCreated()).andExpect(jsonPath("$.percent").value(100));
+        mvc.perform(get(path).header("Authorization", studentBearer))
+                .andExpect(jsonPath("$.turns", hasSize(0))).andExpect(jsonPath("$.attemptNumber").value(2));
+        assertThat(mongo.getCollection("tutorTurns").countDocuments(
+                new org.bson.Document("taskId", taskId))).isEqualTo(3);
     }
 
     @Test

@@ -22,7 +22,7 @@ public class StudentPracticeController {
         this.practice = practice;
     }
 
-    public record CheckAnswerRequest(String questionId, String answer) {
+    public record CheckAnswerRequest(String questionId, String answer, String requestId, Integer attemptNumber) {
     }
 
     @GetMapping("/tasks")
@@ -42,7 +42,18 @@ public class StudentPracticeController {
                                                     @RequestBody(required = false) CheckAnswerRequest request) {
         return practice.checkAnswer(jwt.getSubject(), id,
                 request == null ? null : request.questionId(),
-                request == null ? null : request.answer());
+                request == null ? null : request.answer(),
+                request == null ? null : request.requestId(),
+                request == null ? null : request.attemptNumber());
+    }
+
+    public record Message(String questionId, String requestId, String text, Integer attemptNumber) {}
+
+    @PostMapping("/tasks/{id}/tutor")
+    public com.aiguidedpractice.backend.learning.service.PracticeJournal.Turn chat(
+            @AuthenticationPrincipal Jwt jwt, @PathVariable String id, @RequestBody Message message) {
+        return practice.chat(jwt.getSubject(), id, message.questionId(), message.requestId(),
+                message.text(), message.attemptNumber());
     }
 
     @PostMapping("/tasks/{id}/attempts")
