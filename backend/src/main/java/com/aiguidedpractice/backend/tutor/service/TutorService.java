@@ -108,7 +108,7 @@ public class TutorService {
             throw new TaskException(INVALID, "This conversation has ended");
         int sequence = last == null ? 1 : last.sequence() + 1;
         // Do not hold a database transaction while waiting for the tutor.
-        String reply = null;
+        TutorClient.Reply reply = new TutorClient.Reply(null, false);
         if (!solved) {
             var history = new ArrayList<TutorClient.Exchange>();
             if (!first) {
@@ -123,7 +123,8 @@ public class TutorService {
                     new TutorClient.Context(wrong, history), onDelta);
         }
         var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
-                sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply, correct, Instant.now(), null);
+                sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply.text(), correct,
+                Instant.now(), null, reply.usedSolver());
         return transactions.execute(status -> persist(pending, last));
     }
 
@@ -149,6 +150,6 @@ public class TutorService {
         }
         return journal.insert(new Turn(pending.id(), student, task, attempt, question, pending.sequence(),
                 pending.requestId(), pending.kind(), pending.studentText(), pending.tutorText(),
-                pending.correct(), now, session == null ? null : session.id()));
+                pending.correct(), now, session == null ? null : session.id(), pending.usedSolver()));
     }
 }

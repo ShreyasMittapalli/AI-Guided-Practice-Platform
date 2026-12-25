@@ -21,7 +21,8 @@ public class PracticeJournal {
             def = "{'studentId':1,'taskId':1,'requestId':1}", unique = true)
     public record Turn(@Id String id, String studentId, String taskId, int attemptNumber,
                        String questionId, int sequence, String requestId, String kind,
-                       String studentText, String tutorText, Boolean correct, Instant createdAt, String sessionId) {}
+                       String studentText, String tutorText, Boolean correct, Instant createdAt, String sessionId,
+                       Boolean usedSolver) {}
 
     private final MongoTemplate mongo;
 

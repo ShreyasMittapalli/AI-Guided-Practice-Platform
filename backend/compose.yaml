@@ -11,7 +11,7 @@ services:
   tutor:
     profiles: ["tutor"]
     build: ../tutor-service
-    image: practice-tutor:phase4
+    image: practice-tutor:phase5
     env_file:
       - path: ../tutor-service/.env
         required: false

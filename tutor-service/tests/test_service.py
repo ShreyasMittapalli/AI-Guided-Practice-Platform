@@ -75,3 +75,26 @@ def test_provider_failure_is_sanitized(monkeypatch):
         raise RuntimeError("private provider details")
     monkeypatch.setattr(main.agent, "gemini_agent", unavailable)
     assert read() == [{"type": "error", "code": "unavailable"}]
+
+
+def test_tool_round_trip(monkeypatch):
+    from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+    from pydantic_ai.messages import ToolReturnPart
+
+    results = []
+
+    async def stream(messages, info):
+        if len(messages) == 1:
+            yield {0: DeltaToolCall(name="solve_math", json_args='{"expression":"2+2"}')}
+        else:
+            results.extend(p.content for p in messages[-1].parts if isinstance(p, ToolReturnPart))
+            yield "Count on from two."
+
+    agent = main.agent.tutor_agent(FunctionModel(stream_function=stream))
+    monkeypatch.setattr(main.agent, "MODEL", "mock")
+    monkeypatch.setattr(main.agent, "gemini_agent", lambda: agent)
+    monkeypatch.setattr(main.agent, "calls", 0)
+    events = read()
+    assert results == ["4"], events
+    assert events[-1]["usedSolver"] is True
+    assert "".join(e["text"] for e in events[:-1]) == "Count on from two."

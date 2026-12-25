@@ -38,11 +38,11 @@ public class HttpTutorClient implements TutorClient {
 
     @Override
     public String reply(Question q, String text, int step, boolean chat, Context context) {
-        return stream(q, text, step, chat, context, ignored -> {});
+        return stream(q, text, step, chat, context, ignored -> {}).text();
     }
 
     @Override
-    public String stream(Question q, String text, int step, boolean chat, Context context,
+    public Reply stream(Question q, String text, int step, boolean chat, Context context,
                          Consumer<String> onDelta) {
         if (key.isBlank()) return fallback.stream(q, text, step, chat, context, onDelta);
         var reply = new StringBuilder();
@@ -69,7 +69,9 @@ public class HttpTutorClient implements TutorClient {
                     if (line.isBlank()) continue;
                     var event = mapper.readTree(line);
                     String type = event.path("type").asText();
-                    if ("done".equals(type) && !reply.toString().isBlank()) return reply.toString();
+                    if ("done".equals(type) && !reply.toString().isBlank()) {
+                        return new Reply(reply.toString(), event.path("usedSolver").asBoolean(false));
+                    }
                     if (!"delta".equals(type) || !event.path("text").isTextual())
                         throw new IOException("Invalid tutor event");
                     String part = event.get("text").asText();

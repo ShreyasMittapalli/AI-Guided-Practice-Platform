@@ -1,4 +1,4 @@
-# Practice tutor • Phase 4
+# Practice tutor • Phase 5
 
 The Python 3.12 service streams Gemini responses through Pydantic AI. Without local configuration it uses the offline TestModel.
 
@@ -8,7 +8,13 @@ Copy tutor-service/.env.example to tutor-service/.env on a new checkout. Set GEM
 
 The provider receives the prompt, answer choices, teacher hint, latest incorrect answer, student message and up to ten exchanges. The dedicated answerKey field and student identifiers are excluded. Use synthetic data. Free text can still contain private information or solutions. Prompt instructions cannot guarantee answer secrecy.
 
-Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, one agent request per turn and 256 output tokens. Restarting resets the counter. This is a demo safeguard, not a monetary or per-student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
+Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, up to two model requests per turn and 256 output tokens per model request. Restarting resets the counter. This is a demo safeguard, not a monetary or per-student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
+
+## Math solver
+
+Gemini can call `solve_math` once per turn for arithmetic. The tool accepts up to 200 characters with decimal numbers, parentheses, +, -, *, / and ** (integer powers from -12 to 12). It uses exact fractions and limits each numerator and denominator to 10^15 in magnitude. Use 25/100 for 25%. Unsupported expressions return guidance to give a conceptual hint. Symbolic algebra is outside this tool's scope.
+
+The internal done event reports `usedSolver` for a completed call, including a rejected calculation. Spring stores the flag in `tutorTurns`. Tool arguments and results stay out of the student event protocol. Offline TestModel and fallback replies skip the tool.
 
 ## Local setup
 
@@ -43,7 +49,7 @@ Set-Location ../backend
 docker compose --profile tutor build tutor
 $env:TUTOR_INTERNAL_KEY = [Guid]::NewGuid().ToString("N")
 $env:TUTOR_URL = "http://127.0.0.1:18001/internal/tutor/stream"
-$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase4
+$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase5
 if ($LASTEXITCODE) { throw "Could not start the test container" }
 try {
     $env:TEST_TUTOR_HTTP = "true"
