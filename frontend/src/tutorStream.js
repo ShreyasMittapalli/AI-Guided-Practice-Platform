@@ -1,4 +1,18 @@
-import { apiFetch } from './api.js'
+import { apiFetch, apiJson } from './api.js'
+
+// A lost connection can hide a successful commit. Only read here, never re-post.
+export async function recoverTurn(id, message, signal, read = apiJson) {
+  const path = '/api/v1/tutor-sessions/' + encodeURIComponent(id)
+  for (const delay of [0, 400, 1000]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+    if (signal.aborted) return null
+    const session = await read(path, { signal })
+    const saved = session.turns.find(t => t.kind === 'CHAT' && t.sessionId === id &&
+      t.requestId === message.clientTurnId && t.studentText === message.text && t.id && t.tutorText)
+    if (saved) return saved
+  }
+  return null
+}
 
 export async function streamTurn(id, message, signal, onDelta) {
   const response = await apiFetch('/api/v1/tutor-sessions/' + encodeURIComponent(id) + '/turns/stream', {

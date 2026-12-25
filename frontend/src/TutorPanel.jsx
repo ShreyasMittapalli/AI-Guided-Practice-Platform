@@ -1,15 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { apiJson } from './api'
-import { streamTurn } from './tutorStream'
+import { streamTurn, recoverTurn } from './tutorStream'
 import './tutor.css'
 
 export default function TutorPanel({ taskId, questionId, attemptNumber, turns, solved, busy, setSending, onTurn }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [open, setOpen] = useState(true)
+  const [recovering, setRecovering] = useState(false)
   const [live, setLive] = useState(null)
   const controller = useRef(null)
-  useEffect(() => () => controller.current?.abort(), [])
+  useEffect(() => () => {
+    controller.current?.abort()
+    controller.current = null
+  }, [])
   const log = useRef(null)
   const pending = useRef(null)
   const last = turns.at(-1)
@@ -42,8 +46,8 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
     if (pending.current?.text !== text) {
       pending.current = { clientTurnId: crypto.randomUUID(), text }
     }
+    let sessionId = last.sessionId
     try {
-      let sessionId = last.sessionId
       // Older unfinished conversations predate tutorSessions. Resume them on first send.
       if (!sessionId) {
         const path = '/api/v1/student/tasks/' + encodeURIComponent(taskId)
@@ -58,11 +62,29 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
       onTurn(reply)
       setDraft('')
     } catch (err) {
+      clearTimeout(timeout)
+      if (controller.current !== request) return
+      if (sessionId && pending.current) {
+        setRecovering(true)
+        setLive(prev => prev && { ...prev, reply: '' })
+        const recovery = new AbortController()
+        controller.current = recovery
+        const deadline = setTimeout(() => recovery.abort(), 5000)
+        const saved = await recoverTurn(sessionId, pending.current, recovery.signal).catch(() => null)
+        clearTimeout(deadline)
+        if (controller.current !== recovery) return
+        if (saved) {
+          pending.current = null
+          onTurn(saved)
+          return
+        }
+      }
       setDraft(text)
       setError(request.signal.aborted ? 'Reply timed out. Please retry.' : err.message || 'Message failed. Try sending again.')
     } finally {
       clearTimeout(timeout)
       controller.current = null
+      setRecovering(false)
       setLive(null)
       setSending(false)
     }
@@ -85,7 +107,7 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
           </p>
         </>}
       </div>
-      {live && <span className="tutor-status" role="status">Tutor is typing…</span>}
+      {live && <span className="tutor-status" role="status">{recovering ? 'Checking for a saved reply…' : 'Tutor is typing…'}</span>}
       {solved ? <p className="tutor-done">✓ Solved • Your conversation is saved.</p> : <>
         <div className="tutor-tools">
           {['Repeat hint', "I'm ready"].map(label => <button type="button" key={label}
@@ -94,7 +116,7 @@ export default function TutorPanel({ taskId, questionId, attemptNumber, turns, s
         <form onSubmit={event => { event.preventDefault(); send(draft) }}>
           <input aria-label="Message tutor" placeholder="Share your thinking…" maxLength={1000}
             value={draft} onChange={event => setDraft(event.target.value)} disabled={busy}/>
-          <button className="tw-primary-button" disabled={busy || !draft.trim()}>{live ? 'Typing…' : 'Send'}</button>
+          <button className="tw-primary-button" disabled={busy || !draft.trim()}>{recovering ? 'Checking…' : live ? 'Typing…' : error && draft.trim() === pending.current?.text ? 'Retry' : 'Send'}</button>
         </form>
         {error && <p role="alert">{error}</p>}
         <small>Guided prompts · Chat saved with this attempt</small>

@@ -50,7 +50,7 @@ public class HttpTutorClient implements TutorClient {
         HttpURLConnection connection = null;
         try {
             var body = new Request(q.prompt(), q.correctAnswer(), context.wrongAnswer(), text,
-                    q.hint() == null || q.hint().isBlank() ? null : q.hint(), q.options(), context.history(), chat,
+                    TutorGuard.safe(q, q.hint()) ? q.hint() : null, q.options(), context.history(), chat,
                     context.tokenBudget());
             connection = (HttpURLConnection) endpoint.toURL().openConnection();
             connection.setConnectTimeout(2000);
@@ -83,6 +83,7 @@ public class HttpTutorClient implements TutorClient {
                     if (!"delta".equals(type) || !event.path("text").isTextual())
                         throw new IOException("Invalid tutor event");
                     String part = event.get("text").asText();
+                    if (reply.length() + part.length() > 2000) throw new IOException("Tutor reply too long");
                     reply.append(part);
                     onDelta.accept(part);
                 }

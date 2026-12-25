@@ -13,7 +13,7 @@ public class LocalTutorClient implements TutorClient {
                 && !clue.toLowerCase(java.util.Locale.ROOT).contains(q.correctAnswer().strip().toLowerCase(java.util.Locale.ROOT));
         if (hasHint && (step == 1 || (chat && text.equalsIgnoreCase("Repeat hint")))) return clue;
         if (chat && text.equalsIgnoreCase(q.correctAnswer().strip()))
-            return "That matches. Try it in the answer field and choose Check again to finish.";
+            return "Try your idea in the answer field and choose Check again.";
         if (chat && text.equalsIgnoreCase("I'm ready"))
             return "Enter your answer in the question and choose Check again. I'll keep our conversation here.";
         if (chat && text.matches("(?is).*(give me|tell me|show me).*answer.*"))

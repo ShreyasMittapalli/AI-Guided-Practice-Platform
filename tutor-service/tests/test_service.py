@@ -151,3 +151,12 @@ def test_final_stream_usage_is_included(monkeypatch):
     monkeypatch.setattr(main.agent, "gemini_agent", lambda: main.agent.tutor_agent(model))
     done = read()[-1]
     assert done["inputTokens"] > 0 and done["outputTokens"] > 0
+
+
+def test_context_keeps_newest_complete_exchanges():
+    entries = [{"student": "a" * 5000, "tutor": "b" * 5000},
+               {"student": "try", "tutor": "yes"}, {"student": "ok", "tutor": "go"}]
+    req = main.TutorRequest(**(body | {"history": entries}))
+    assert main.agent.recent_context(req, 10) == req.history[1:]
+    assert main.agent.recent_context(req, 9) == req.history[2:]
+    assert not main.agent.recent_context(req, 3)

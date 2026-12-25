@@ -31,17 +31,19 @@ public class TutorService {
 
     private final TransactionTemplate transactions;
     private final DailyBudget budgets;
+    private final TutorRequests requests;
     private final LocalTutorClient local;
     private final int maxTurns;
     private final int historyLimit;
 
     public TutorService(PracticeJournal journal, TutorSessionRepository sessions, TutorClient client,
-                        MongoTransactionManager manager, DailyBudget budgets, LocalTutorClient local,
+                        MongoTransactionManager manager, DailyBudget budgets, LocalTutorClient local, TutorRequests requests,
                         @Value("${TUTOR_MAX_TURNS:15}") int maxTurns,
                         @Value("${TUTOR_HISTORY_LIMIT:10}") int historyLimit) {
         if (maxTurns < 0 || historyLimit < 1 || historyLimit > 10)
             throw new IllegalArgumentException("Invalid tutor turn or history limit");
         this.budgets = budgets;
+        this.requests = requests;
         this.local = local;
         this.maxTurns = maxTurns;
         this.historyLimit = historyLimit;
@@ -132,7 +134,9 @@ public class TutorService {
         var history = new ArrayList<TutorClient.Exchange>();
         if (!first) {
             for (Turn turn : journal.recent(student, task, attempt, q.id(), historyLimit)) {
-                if (turn.tutorText() != null)
+                if (turn.tutorText() != null && !TutorGuard.redirect(turn.studentText())
+                        && !("CHAT".equals(turn.kind()) && TutorGuard.guess(q, turn.studentText()))
+                        && TutorGuard.safe(q, turn.tutorText()))
                     history.add(new TutorClient.Exchange(turn.studentText(), turn.tutorText()));
             }
             Collections.reverse(history);
@@ -141,26 +145,45 @@ public class TutorService {
         boolean atLimit = sequence > maxTurns &&
                 journal.replyCount(student, task, attempt, q.id()) >= maxTurns;
         var usage = new AtomicReference<>(new TutorClient.Usage("local", 0, 0));
-        var hold = atLimit ? null : budgets.reserve(student);
+        boolean redirect = TutorGuard.redirect(text) || TutorGuard.redirect(wrong)
+                || TutorGuard.redirect(q.prompt()) || q.options().stream().anyMatch(TutorGuard::redirect)
+                || (q.hint() != null && TutorGuard.redirect(q.hint()));
+        boolean guess = chat && TutorGuard.guess(q, text);
+        var hold = atLimit || redirect || guess ? null : budgets.reserve(student);
         boolean committed = false;
+        TutorRequests.Claim claim = null;
         try {
             // Another request could have finished between the replay check and acquiring the lease.
             if (!java.util.Objects.equals(last, journal.latest(student, task, attempt, q.id()))
                     || journal.byRequest(student, task, requestId) != null)
                 throw new TaskException(INVALID, "The conversation changed. Please retry.");
+            claim = requests.begin(student, task, attempt, q.id(), requestId, text.strip(), chat, sequence);
             int reserved = hold == null ? 0 : hold.tokens();
-            TutorClient tutor = reserved == 0 ? local : client;
+            // An earlier worker may have reached Gemini even if its stream never completed.
+            TutorClient tutor = reserved == 0 || claim.retry() ? local : client;
             long start = System.nanoTime();
-            var reply = tutor.stream(q, text.strip(), first ? 1 : sequence, chat,
-                    new TutorClient.Context(wrong, history, reserved, usage::set), onDelta);
+            var context = new TutorClient.Context(wrong, history, reserved, usage::set);
+            TutorClient.Reply reply;
+            if (redirect) {
+                reply = new TutorClient.Reply(TutorGuard.redirectHint(q), false);
+            } else if (guess) {
+                reply = new TutorClient.Reply("Try your idea in the answer field and choose Check again.", false);
+            } else {
+                reply = tutor.stream(q, text.strip(), first ? 1 : sequence, chat, context, ignored -> {});
+            }
+            // A key or option label may span multiple provider chunks.
+            String approved = TutorGuard.safe(q, reply.text()) ? reply.text() : TutorGuard.redirectHint(q);
             long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            onDelta.accept(approved);
             var cost = usage.get();
             var pending = new Turn(UUID.randomUUID().toString(), student, task, attempt, q.id(),
-                    sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), reply.text(), correct,
+                    sequence, requestId, chat ? "CHAT" : "CHECK", text.strip(), approved, correct,
                     Instant.now(), null, reply.usedSolver(), cost.model(), cost.inputTokens(),
                     cost.outputTokens(), elapsed, hold == null ? null : hold.day(), reserved);
             // Keep the remote call outside the transaction. Commit the turn and charge together.
+            var owner = claim;
             Turn saved = transactions.execute(status -> {
+                requests.complete(owner, pending.id());
                 if (hold != null && !budgets.settle(hold, cost.total()))
                     throw new TaskException(INVALID, "Tutor reservation expired. Please retry.");
                 return persist(pending, last);
@@ -170,7 +193,13 @@ public class TutorService {
         } finally {
             // Rollbacks and interrupted streams still owe any usage reported by the provider.
             // Matching the lease makes this safe even after an ambiguous commit.
-            if (!committed && hold != null) budgets.settle(hold, usage.get().total());
+            if (!committed) {
+                try {
+                    if (hold != null) budgets.settle(hold, usage.get().total());
+                } finally {
+                    if (claim != null) requests.fail(claim);
+                }
+            }
         }
     }
 

@@ -65,7 +65,7 @@ public class TutorController {
             var events = new Events(response);
             try {
                 Turn saved = practice.streamTurn(jwt.getSubject(), id, message.clientTurnId(), message.text(),
-                        part -> events.send("delta", Map.of("text", part)));
+                        events::approvedReply);
                 events.send("done", saved);
             } catch (RuntimeException failure) {
                 if (!response.isCommitted()) throw failure;
@@ -84,6 +84,17 @@ public class TutorController {
 
         Events(HttpServletResponse response) {
             this.response = response;
+        }
+
+        void approvedReply(String reply) {
+            var chunks = java.util.regex.Pattern.compile("\\S+\\s*|\\s+").matcher(reply);
+            int count = 0;
+            while (!disconnected && chunks.find()) {
+                if (count > 0 && count < 60)
+                    java.util.concurrent.locks.LockSupport.parkNanos(30_000_000L);
+                send("delta", Map.of("text", chunks.group()));
+                count++;
+            }
         }
 
         void send(String name, Object data) {

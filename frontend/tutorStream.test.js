@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readEvents } from './src/tutorStream.js'
+import { readEvents, recoverTurn } from './src/tutorStream.js'
 
 const delta = 'event: delta\r\ndata: {"text":"Think ✦"}\r\n\r\n'
 const done = 'event: done\ndata: {"id":"t1","tutorText":"Think ✦"}\n\n'
@@ -22,4 +22,25 @@ test('partial replies cannot become saved turns', async () => {
   await assert.rejects(readEvents(new Response(delta).body, () => {}), /interrupted/)
   const error = 'event: error\ndata: {"detail":"Try again"}\n\n'
   await assert.rejects(readEvents(new Response(delta + error).body, () => {}), /Try again/)
+})
+
+test('interrupted stream recovers only the matching saved turn without resending', async () => {
+  const message = { clientTurnId: 'req', text: 'help' }
+  const saved = { id: 'turn', sessionId: 'session', kind: 'CHAT', requestId: 'req',
+    studentText: 'help', tutorText: 'Try this.' }
+  let reads = 0
+  const result = await recoverTurn('session', message, new AbortController().signal, async (path, options) => {
+    assert.equal(path, '/api/v1/tutor-sessions/session')
+    assert.equal(options.method, undefined)
+    reads++
+    return { turns: reads === 1 ? [{ ...saved, requestId: 'other' }, { ...saved, studentText: 'other' }] : [saved] }
+  })
+  assert.equal(result.id, 'turn')
+  assert.equal(reads, 2)
+})
+
+test('cancelled recovery never reads another conversation', async () => {
+  const controller = new AbortController()
+  controller.abort()
+  assert.equal(await recoverTurn('session', {}, controller.signal, () => assert.fail()), null)
 })

@@ -495,7 +495,7 @@ function StudentTaskRunner({ taskId, onBack }) {
     </section>
     {guided && <TutorPanel key={current.id} turns={conversation} solved={feedback?.correct}
       taskId={taskId} attemptNumber={task.attemptNumber} questionId={current.id}
-      busy={busy} setSending={setSending} onTurn={turn => setTurns(old => [...old, turn])}/>}
+      busy={busy} setSending={setSending} onTurn={turn => setTurns(old => old.some(t => t.id === turn.id) ? old : [...old, turn])}/>}
     </div>
   </div>
 }

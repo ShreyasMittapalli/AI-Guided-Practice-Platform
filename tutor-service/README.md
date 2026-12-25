@@ -1,4 +1,4 @@
-# Practice tutor • Phase 6
+# Practice tutor • Phase 7
 
 The Python 3.12 service streams Gemini responses through Pydantic AI. Without local configuration it uses the offline TestModel.
 
@@ -9,6 +9,16 @@ Copy tutor-service/.env.example to tutor-service/.env on a new checkout. Set GEM
 The provider receives the prompt, answer choices, teacher hint, latest incorrect answer, student message and up to ten exchanges. The dedicated answerKey field and student identifiers are excluded. Use synthetic data. Free text can still contain private information or solutions. Prompt instructions cannot guarantee answer secrecy.
 
 Each process allows 30 generation attempts by default (TUTOR_REQUEST_LIMIT), 12,000 characters of combined input per request, up to two model requests per turn and 256 output tokens per model request. Restarting resets the counter. This process-wide safeguard runs alongside the persistent student budget. Java falls back to local guidance if generation fails before any text is streamed. Partial failures are retriable.
+
+## Guardrails and recovery
+
+Spring checks common attempts to override instructions or extract the solution. A direct guess such as a choice or a number gets a neutral reminder to use Check again. These local replies skip Gemini. Question history excludes flagged messages and direct chat guesses. Python includes the newest complete exchanges within the input limit.
+
+Spring buffers the short hint before sending any student-facing text. It checks normalized answer text, common number words, option references and explicit confirmations. A flagged hint is replaced by a guiding question. The browser shows a typing indicator while waiting and receives approved words over SSE. This delays the first visible word until generation finishes. Rules can miss indirect disclosures or reject a useful hint. Existing transcript entries are unchanged.
+
+Each generated hint or chat request has a `tutorRequests` record scoped by student, task and request ID. While active, it stores the original input for retry validation. Successful completion removes that copy and links to the immutable turn. A failed or abandoned request can be retried with the same ID, text, kind, attempt, question and sequence. An abandoned owner loses its claim on retry after 90 seconds. Keep the same request ID to avoid repeat generation.
+
+If a chat connection drops, the browser checks the authenticated session history for a matching saved turn before restoring the draft. Retry reuses the ID while the panel is mounted. An earlier failed generation uses local guidance on retry. Editing the draft creates a new request. A page reload restores saved conversations only.
 
 ## Student token budget
 
@@ -59,7 +69,7 @@ The existing MongoDB replica set must be running. Restart Spring after changing 
 
 ## Contract
 
-Spring sends POST /internal/tutor/stream with X-Internal-Key to the loopback endpoint. TUTOR_URL overrides the full URL. Only configure a trusted internal destination. The payload contains question, answerKey, wrongAnswer, message, chat, hint, options and up to ten previous student/tutor pairs. Avoid personal information in free text. Python returns newline-delimited JSON delta events followed by done or error. Spring relays chat fragments to React over POST /api/v1/tutor-sessions/{id}/turns/stream. TestModel chat output is paced for demonstration. The initial check and legacy JSON endpoints still return complete responses.
+Spring sends POST /internal/tutor/stream with X-Internal-Key to the loopback endpoint. TUTOR_URL overrides the full URL. Only configure a trusted internal destination. The payload contains question, answerKey, wrongAnswer, message, chat, hint, options and up to ten previous student/tutor pairs. Avoid personal information in free text. Python returns newline-delimited JSON delta events followed by done or error. Spring reviews the complete hint and streams approved words to React over POST /api/v1/tutor-sessions/{id}/turns/stream. TestModel chat output is paced for demonstration. The initial check and legacy JSON endpoints still return complete responses.
 
 ## Tests
 
@@ -75,7 +85,7 @@ Set-Location ../backend
 docker compose --profile tutor build tutor
 $env:TUTOR_INTERNAL_KEY = [Guid]::NewGuid().ToString("N")
 $env:TUTOR_URL = "http://127.0.0.1:18001/internal/tutor/stream"
-$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase6
+$container = docker run --rm -d -p 127.0.0.1:18001:8000 -e TUTOR_INTERNAL_KEY practice-tutor:phase7
 if ($LASTEXITCODE) { throw "Could not start the test container" }
 try {
     $env:TEST_TUTOR_HTTP = "true"
