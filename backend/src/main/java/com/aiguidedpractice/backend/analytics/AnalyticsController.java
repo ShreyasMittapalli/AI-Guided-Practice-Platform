@@ -79,8 +79,7 @@ public class AnalyticsController {
         String actor = jwt.getSubject();
         String role = jwt.getClaimAsString("role");
         if ("STUDENT".equals(role) && actor.equals(id)) return read(id, List.of());
-        if ("PARENT".equals(role) && links.findByStudentIdIn(List.of(id)).stream()
-                .anyMatch(link -> actor.equals(link.parentId()))) return read(id, List.of());
+        if ("PARENT".equals(role) && links.existsByParentIdAndStudentId(actor, id)) return read(id, List.of());
         if ("TEACHER".equals(role)) {
             var owned = classrooms.findByTeacherId(actor).stream().map(Classroom::id).collect(Collectors.toSet());
             var shared = enrollments.findByStudentId(id).stream().map(Enrollment::classroomId)

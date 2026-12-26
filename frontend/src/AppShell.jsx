@@ -5,6 +5,7 @@ import { TeacherHome } from './TeacherHub'
 import Assignments from './Assignments'
 import TeacherAnalytics from './TeacherAnalytics'
 import './teacher.css'
+import ParentWorkspace from './ParentWorkspace'
 import StudentPractice from './StudentPractice'
 import StudentProgress from './StudentProgress'
 
@@ -40,8 +41,9 @@ const ROLE_CONFIG = {
     greeting: "Follow your children's learning in one place.",
     sections: [
       { key: 'overview', label: 'Overview', icon: 'home', title: 'Overview', summary: 'A quick view of your family learning space.' },
-      { key: 'children', label: 'My children', icon: 'student', title: 'My children', summary: 'Linked children and their classrooms will appear here.' },
-      { key: 'progress', label: 'Progress', icon: 'chart', title: 'Progress', summary: 'Practice updates and progress summaries will appear here.' },
+      { key: 'children', label: 'My children', icon: 'student', title: 'My children', summary: 'View linked children and classrooms.' },
+      { key: 'progress', label: 'Progress', icon: 'chart', title: 'Progress' },
+      { key: 'insights', label: 'Learning insights', icon: 'book', title: 'Learning insights' },
     ],
   },
 }
@@ -163,7 +165,8 @@ export default function AppShell({ user, onSignOut, signingOut }) {
   }, [roleKey])
 
   function navigate(page, selection) {
-    const query = new URLSearchParams(selection).toString()
+    const child = roleKey === 'parent' && ['progress', 'insights'].includes(page) && params.get('child')
+    const query = new URLSearchParams(selection ?? (child ? { child } : {})).toString()
     window.location.hash = routeFor(roleKey, page) + (query ? '?' + query : '')
   }
 
@@ -213,7 +216,8 @@ export default function AppShell({ user, onSignOut, signingOut }) {
       </aside>
 
       <section className="shell-content" aria-live="polite">
-        {user.role === 'TEACHER' && activePage === 'overview' ? <TeacherHome user={user} navigate={navigate}/>
+        {user.role === 'PARENT' ? <ParentWorkspace key={user.id + activePage} user={user} page={activePage} params={params} navigate={navigate}/>
+          : user.role === 'TEACHER' && activePage === 'overview' ? <TeacherHome user={user} navigate={navigate}/>
           : user.role === 'TEACHER' && activePage === 'assignments' ? <Assignments params={params} navigate={navigate}/>
           : user.role === 'TEACHER' && activePage === 'analytics' ? <TeacherAnalytics params={params} navigate={navigate}/>
           : activePage === 'overview'

@@ -110,12 +110,25 @@ public class StudentPracticeService {
 
     public List<StudentTaskSummary> listTasks(String studentId) {
         people.requireStudent(studentId);
+        return availableTasks(studentId, attempts.summariesFor(List.of(studentId)));
+    }
+
+    public record PracticeSummary(List<StudentTaskSummary> assignments, List<StudentAttemptSummary> history) {}
+
+    public PracticeSummary summary(String studentId) {
+        people.requireStudent(studentId);
+        List<TaskAttempt> records = attempts.summariesFor(List.of(studentId));
+        return new PracticeSummary(availableTasks(studentId, records), records.stream()
+                .sorted(NEWEST_FIRST).map(StudentPracticeService::attemptSummary).toList());
+    }
+
+    private List<StudentTaskSummary> availableTasks(String studentId, List<TaskAttempt> records) {
         Map<String, PracticeTask> accessible = accessibleTasks(studentId);
         if (accessible.isEmpty()) return List.of();
         Map<String, Subject> subjectById = subjects.findAllById(accessible.values().stream()
                         .map(PracticeTask::subjectId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Subject::id, subject -> subject));
-        Map<String, List<TaskAttempt>> attemptsByTask = attempts.findByStudentId(studentId).stream()
+        Map<String, List<TaskAttempt>> attemptsByTask = records.stream()
                 .collect(Collectors.groupingBy(TaskAttempt::taskId));
         return accessible.values().stream()
                 .map(task -> {

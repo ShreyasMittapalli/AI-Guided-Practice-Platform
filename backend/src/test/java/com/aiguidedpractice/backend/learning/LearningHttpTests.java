@@ -82,6 +82,7 @@ class LearningHttpTests {
                 .isEqualTo("Try your idea in the answer field and choose Check again.");
     }
 
+    @Autowired com.aiguidedpractice.backend.auth.service.JwtService jwt;
     @Autowired AuthService auth;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired RefreshTokenRepository refreshTokens;
@@ -185,6 +186,59 @@ class LearningHttpTests {
         shortAnswer.put("prompt", "What is 3 + 1?");
         shortAnswer.put("correctAnswer", "4");
         return List.of(choice, shortAnswer);
+    }
+
+    @Test
+    void parentsSeeOnlyCurrentLinksAndSafeProgressSummaries() throws Exception {
+        var now = Instant.now();
+        var parent = users.insert(new User("p1", "parent.one", "Parent One", Role.PARENT, null, now));
+        var other = users.insert(new User("p2", "parent.two", "Parent Two", Role.PARENT, null, now));
+        String bearer = "Bearer " + jwt.issue(parent);
+        String unrelated = "Bearer " + jwt.issue(other);
+        String path = "/api/v1/me/children";
+        String report = path + "/" + STUDENT_ID + "/progress";
+        mvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mvc.perform(get(path).header("Authorization", teacherBearer())).andExpect(status().isForbidden());
+        mvc.perform(get(report).header("Authorization", studentBearer("learning.student1")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(path).header("Authorization", unrelated)).andExpect(jsonPath("$", hasSize(0)));
+        links.insert(new com.aiguidedpractice.backend.people.domain.ParentLink(
+                "link1", parent.id(), STUDENT_ID, TEACHER_ID, now));
+        links.insert(new com.aiguidedpractice.backend.people.domain.ParentLink(
+                "link2", parent.id(), OTHER_STUDENT_ID, OTHER_TEACHER_ID, now));
+        classrooms.insert(new com.aiguidedpractice.backend.classroom.domain.Classroom(
+                "family-class", TEACHER_ID, "Grade 7", List.of("subject-math")));
+        enrollments.insert(new com.aiguidedpractice.backend.classroom.domain.Enrollment(
+                "family-enrollment", "family-class", STUDENT_ID));
+        String taskId = createTask(teacherBearer(), "subject-math", "Math practice", true, exampleQuestions());
+        taskUnlocks.insert(new TaskUnlock("family-unlock", "family-class", taskId, TEACHER_ID, now));
+        mvc.perform(post("/api/v1/student/tasks/{id}/attempts", taskId)
+                .header("Authorization", studentBearer("learning.student1"))
+                .contentType(APPLICATION_JSON).content("""
+                        {"answers":[{"questionId":"q-1","answer":"3"},{"questionId":"q-2","answer":"4"}]}
+                        """)).andExpect(status().isCreated());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].classrooms[0].subjects[0]").value("Mathematics"))
+                .andExpect(jsonPath("$[0].accuracyPercent").value(50))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist())
+                .andExpect(jsonPath("$[1].accuracyPercent").doesNotExist())
+                .andExpect(jsonPath("$[1].classrooms", hasSize(0)));
+        mvc.perform(get(report).header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignments[0].attemptCount").value(1))
+                .andExpect(jsonPath("$.history[0].percent").value(50))
+                .andExpect(jsonPath("$.history[0].answers").doesNotExist())
+                .andExpect(jsonPath("$.assignments[0].questions").doesNotExist());
+        mvc.perform(get(path + "/" + OTHER_STUDENT_ID + "/progress").header("Authorization", bearer))
+                .andExpect(jsonPath("$.history", hasSize(0)));
+        mvc.perform(get(report).header("Authorization", unrelated)).andExpect(status().isNotFound());
+        mvc.perform(get(path + "/unknown/progress").header("Authorization", bearer))
+                .andExpect(status().isNotFound());
+        links.deleteById("link1");
+        mvc.perform(get(report).header("Authorization", bearer)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/students/{id}/progress", STUDENT_ID).header("Authorization", bearer))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(path).header("Authorization", bearer)).andExpect(jsonPath("$", hasSize(1)));
     }
 
     @Test

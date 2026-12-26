@@ -1,0 +1,38 @@
+.family-hero {
+  background:radial-gradient(ellipse at 82% 66%,#17546b99,transparent 45%),linear-gradient(115deg,#171a35,#282057 65%,#1c2349);
+}
+.family-hero .tw-primary-button {gap:10px}
+.family-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px}
+.family-card {display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.family-card>.th-flex {margin-top:auto;gap:16px}
+.family-id,.family-metrics,.family-line {display:flex;align-items:center;gap:14px}
+.family-id h2 {margin:0 0 2px}
+.family-avatar {display:grid;place-items:center;flex:none;border:1px solid #a496ed88;border-radius:17px;
+  height:52px;width:52px;background:linear-gradient(140deg,#7762c4,#46388a);font-weight:700;letter-spacing:.5px}
+.family-card:nth-child(even) .family-avatar {background:linear-gradient(140deg,#237f92,#245282);border-color:#59b8c5}
+.family-metrics {padding:15px 18px;background:#0d1124;border:1px solid #2d3350;border-radius:15px}
+.family-metrics>div {flex:1;display:grid;gap:4px}
+.family-metrics>div+div {padding-left:20px;border-left:1px solid #343951}
+.family-metrics strong {color:#99ebdb;font-size:25px;font-variant-numeric:tabular-nums}
+.family-metrics>div+div strong {color:#d3c9ff}
+.family-line {align-items:flex-start;border-top:1px solid #2c314c;padding:16px 0 0;margin-top:16px;font-size:14px}
+.family-line svg {flex:none;color:#9adedc;margin-top:1px}
+.family-line p {margin:6px 0 0}
+.family-line small {display:block;margin-top:4px}
+.family-rooms .family-line:first-child {margin-top:0}
+.family-panels {align-items:stretch}
+.family-chart {min-height:152px;display:flex;align-items:flex-end;gap:5px;margin:18px 0 12px;
+  background:repeating-linear-gradient(to top,transparent,transparent 48px,#2c3150 49px) 0 -24px}
+.family-chart>div {flex:1;max-width:65px;display:grid;justify-items:center;align-items:end;gap:6px;font-size:11px}
+.family-chart i {display:block;width:66%;background:linear-gradient(to top,#6654c7,#b59aff);border-radius:6px 6px 2px 2px}
+.family-chart>div:last-child i {background:linear-gradient(to top,#377eae,#77edd8)}
+.family-chart small {font-size:11px;color:#a8abce}
+.family-chart b {white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+  .family-hero .th-orbit {right:0;width:32%}
+  .family-card>.th-flex {gap:12px}
+}
+@media(max-width:400px){
+  .family-chart {gap:2px}
+  .family-chart>div {font-size:10px}
+}

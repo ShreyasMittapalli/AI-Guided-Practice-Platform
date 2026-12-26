@@ -14,7 +14,7 @@ The project is a school learning workspace with three roles:
 
 - **Teacher** — creates/manages classrooms, assigns subjects to classrooms, manages rosters and parent contacts, and unlocks/locks practice task sets for each classroom.
 - **Student** — sees only task sets unlocked for a classroom they are enrolled in, answers plain multiple-choice and short-answer questions, gets server-checked feedback, and can retake sets without limit. Every completed attempt is saved and shown in practice history and a Progress page.
-- **Parent** — authentication exists (phone/password and Google for registered emails), but parent workspace features are still placeholders.
+- **Parent** — [family workspace](PARENT.md) for teacher-linked children, enrolled classrooms, assignments, score history and guided practice insights.
 
 The current learning loop is:
 
@@ -661,6 +661,8 @@ Unless noted, send `Authorization: Bearer <accessToken>` and `Content-Type: appl
 | `POST` | `/api/v1/auth/refresh` | Refresh cookie | — | `200 LoginResponse` + rotated cookie |
 | `POST` | `/api/v1/auth/logout` | Refresh cookie | — | `204` + cleared cookie |
 | `GET` | `/api/v1/me` | Any authenticated | — | `200 UserView` |
+| `GET` | `/api/v1/me/children` | Parent | — | Linked children and summaries |
+| `GET` | `/api/v1/me/children/{id}/progress` | Linked parent | — | Assignments and attempt summaries |
 
 `LoginResponse`:
 
@@ -1088,6 +1090,7 @@ Phase 8 records graded answers, answer checks, tutor replies and model usage in 
 | `POST /api/v1/auth/refresh` | `200` with cookie | `200` | `200` | `200` |
 | `POST /api/v1/auth/logout` | `204` | `204` | `204` | `204` |
 | `GET /api/v1/me` | `401` | `200` | `200` | `200` |
+| `GET /api/v1/me/children/**` | `401` | `403` | `403` | Linked children |
 | `GET /api/v1/subjects` | `401` | `200` | `200` | `200` |
 | `/api/v1/classrooms/**` | `401` | `403` | `200`/owner-scoped | `403` |
 | `GET /api/v1/students/{id}/progress` | `401` | Self | Shared classrooms | Linked child |
@@ -1149,7 +1152,7 @@ Hash routes:
 
 - Student: `#/student/overview`, `#/student/practice`, `#/student/progress`
 - Teacher: `#/teacher/overview`, `#/teacher/classrooms`, `#/teacher/assignments`, `#/teacher/analytics`, `#/teacher/students`
-- Parent: `#/parent/overview`, `#/parent/children`, `#/parent/progress` (placeholders)
+- Parent: `#/parent/overview`, `#/parent/children`, `#/parent/progress`, `#/parent/insights`
 
 Behavior:
 
@@ -1159,7 +1162,7 @@ Behavior:
 - Overview shows role-specific hero, section cards, and signed-in account panel.
 - Teacher `classrooms` renders `TeacherClassrooms`; teacher `students` renders `TeacherStudents`.
 - Student `practice` renders `StudentPractice`; student `progress` renders `StudentProgress`.
-- Parent sections and any unimplemented section render `PlaceholderSection`.
+- `ParentWorkspace` handles all parent sections. Progress and Learning insights accept an optional `child` query parameter in the hash.
 
 ### 7.5 Teacher workspace
 
@@ -1617,7 +1620,7 @@ Test infrastructure:
 
 - No test for changing a task's subject and checking stale unlocks.
 - No test for concurrent attempt submissions / attempt-number uniqueness.
-- No test for parent workspace (placeholders only).
+- Parent HTTP tests cover multiple children, unrelated accounts and revoked links. Frontend tests cover weighted scores, retakes and tutor aggregates.
 - No test for task deletion leaving attempts readable via global history (behavior is implemented but not explicitly asserted in `LearningHttpTests`).
 
 ---
@@ -1659,9 +1662,8 @@ Test infrastructure:
 8. **Assignment editor**
    - The teacher editor supports both question types. Drafts may be empty but each saved question must be complete.
 
-9. **No parent workspace features.**
-   - Parent login works, but `#/parent/children` and `#/parent/progress` are placeholders.
-   - Linked parents can query student progress. The workspace UI still needs to consume the API.
+9. **Parent access**
+   - Teachers manage links. [Parent dashboards](PARENT.md) are read-only and provide progress for linked children.
 
 10. **No phone OTP.**
     - Phone/password login is implemented; OTP sign-in is not connected.
@@ -1697,7 +1699,7 @@ Test infrastructure:
 2. Consider a dedicated question-bank administration UI.
 3. Add task-subject-change unlock cleanup.
 4. Add a unique index/atomic counter for attempt numbers if concurrent submissions are expected.
-5. Add parent workspace APIs/UI (linked children, classroom/attempt summaries).
+5. Consider parent report date filters.
 6. Add automated frontend tests (Vitest/React Testing Library) and an E2E smoke test (Playwright).
 7. Add CORS/HTTPS/deployment configuration and production cookie settings.
 8. Add pagination/filtering for global attempt history if data grows.

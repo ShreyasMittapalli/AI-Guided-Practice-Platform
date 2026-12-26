@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { apiJson } from './api'
-import { Heading, Status, useData } from './TeacherHub'
+import { Heading, Status, useData } from './WorkspaceCommon'
 import { quantity, newQuestion, editQuestion, payload, removeOption } from './teacherData'
 
 function QuestionEditor({ q, index, update }) {

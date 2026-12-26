@@ -79,6 +79,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/google/config").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/password").authenticated()
+                        .requestMatchers("/api/v1/me/children", "/api/v1/me/children/**").hasRole("PARENT")
                         .requestMatchers(HttpMethod.GET, "/api/v1/students/*/progress")
                         .hasAnyRole("TEACHER", "PARENT", "STUDENT")
                         .requestMatchers("/api/v1/classrooms/**", "/api/v1/students/**")

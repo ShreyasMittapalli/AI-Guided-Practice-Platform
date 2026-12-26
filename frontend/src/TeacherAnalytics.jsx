@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Heading, Stats, Status, useData } from './TeacherHub'
+import { Heading, Stats, Status, useData } from './WorkspaceCommon'
 import { dashboardRows } from './teacherData'
 import { Icon } from './Icons'
 
