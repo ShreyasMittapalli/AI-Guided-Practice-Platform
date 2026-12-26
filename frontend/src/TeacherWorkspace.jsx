@@ -501,6 +501,8 @@ export function TeacherClassrooms({ onNavigate }) {
           </p>
         </div>
         <div className="tw-actions">
+          <button type="button" className="tw-secondary-button" onClick={() => onNavigate('analytics', { room: detail.id })}>Analytics</button>
+          <button type="button" className="tw-primary-button" onClick={() => onNavigate('assignments', { edit: 'new', room: detail.id })}>+ Assignment</button>
           <button type="button" className="tw-secondary-button" onClick={() => {
             setShowRename(value => !value)
             setRenameValue(detail.name)
@@ -649,10 +651,10 @@ export function TeacherClassrooms({ onNavigate }) {
                             <div className="tw-taskset-actions">
                               <button type="button"
                                 className={taskSet.unlocked ? 'tw-secondary-button' : 'tw-primary-button'}
-                                disabled={taskActionId === taskSet.id}
+                                disabled={taskActionId === taskSet.id || !taskSet.published}
                                 onClick={() => toggleTaskUnlock(taskSet)}>
                                 <Icon name={taskSet.unlocked ? 'lock' : 'unlock'} size={15}/>
-                                {taskActionId === taskSet.id
+                                {!taskSet.published ? 'Draft' : taskActionId === taskSet.id
                                   ? (taskSet.unlocked ? 'Locking…' : 'Unlocking…')
                                   : (taskSet.unlocked ? 'Lock set' : 'Unlock set')}
                               </button>
@@ -943,6 +945,10 @@ export function TeacherStudents({ onNavigate }) {
                 <span className="tw-cell-label">Parent contacts</span>
                 <ParentContacts parents={student.parents}/>
               </div>
+              {student.classrooms?.length > 0 && <button type="button" className="tw-secondary-button"
+                onClick={() => onNavigate('analytics', { room: student.classrooms[0].id, student: student.id })}>
+                <Icon name="chart" size={16}/> View progress
+              </button>}
             </article>)}
           </section>}
   </div>

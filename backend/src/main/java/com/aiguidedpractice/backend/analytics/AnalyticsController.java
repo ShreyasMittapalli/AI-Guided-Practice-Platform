@@ -6,6 +6,8 @@ import com.aiguidedpractice.backend.classroom.repo.ClassroomRepository;
 import com.aiguidedpractice.backend.classroom.repo.EnrollmentRepository;
 import com.aiguidedpractice.backend.people.repo.ParentLinkRepository;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.aiguidedpractice.backend.learning.repo.PracticeTaskRepository;
+import java.util.ArrayList;
 import java.io.IOException;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -24,15 +26,18 @@ public class AnalyticsController {
     private final EnrollmentRepository enrollments;
     private final ParentLinkRepository links;
     private final boolean enabled;
+    private final PracticeTaskRepository tasks;
 
     public AnalyticsController(ClickHouse clickHouse, ClassroomRepository classrooms,
                                EnrollmentRepository enrollments, ParentLinkRepository links,
+                               PracticeTaskRepository tasks,
                                @Value("${app.analytics.enabled}") boolean enabled) {
         this.clickHouse = clickHouse;
         this.classrooms = classrooms;
         this.enrollments = enrollments;
         this.links = links;
         this.enabled = enabled;
+        this.tasks = tasks;
     }
 
     @GetMapping("/classrooms/{id}/insights")
@@ -40,6 +45,33 @@ public class AnalyticsController {
         classrooms.findById(id).filter(c -> jwt.getSubject().equals(c.teacherId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         return read(null, List.of(id));
+    }
+
+    public record QuestionLabel(String id, String prompt) {}
+    public record TaskLabel(String id, String title, List<QuestionLabel> questions) {}
+    public record Dashboard(List<JsonNode> rows, List<TaskLabel> tasks) {}
+
+    @GetMapping("/classrooms/{id}/dashboard")
+    public Dashboard dashboard(@AuthenticationPrincipal Jwt jwt, @PathVariable String id,
+                               @RequestParam(required = false) String studentId) {
+        classrooms.findById(id).filter(c -> jwt.getSubject().equals(c.teacherId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var enrolled = enrollments.findByClassroomId(id).stream().map(Enrollment::studentId)
+                .collect(Collectors.toSet());
+        if (studentId != null && !enrolled.contains(studentId))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var rows = new ArrayList<JsonNode>();
+        for (var row : read(studentId, List.of(id), studentId == null)) {
+            if (!"student".equals(row.path("scope").asText())
+                    || enrolled.contains(row.path("studentId").asText())) rows.add(row);
+        }
+        var ids = rows.stream().filter(r -> "question".equals(r.path("scope").asText()))
+                .map(r -> r.path("taskId").asText()).collect(Collectors.toSet());
+        var labels = tasks.findAllById(ids).stream()
+                .filter(t -> t.published() || jwt.getSubject().equals(t.createdBy()))
+                .map(t -> new TaskLabel(t.id(), t.title(), t.questions().stream()
+                        .map(q -> new QuestionLabel(q.id(), q.prompt())).toList())).toList();
+        return new Dashboard(rows, labels);
     }
 
     @GetMapping("/students/{id}/progress")
@@ -59,9 +91,13 @@ public class AnalyticsController {
     }
 
     private JsonNode read(String student, List<String> rooms) {
+        return read(student, rooms, false);
+    }
+
+    private JsonNode read(String student, List<String> rooms, boolean roster) {
         if (enabled) {
             try {
-                return clickHouse.report(student, rooms);
+                return clickHouse.report(student, rooms, roster);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             } catch (IOException unavailable) {

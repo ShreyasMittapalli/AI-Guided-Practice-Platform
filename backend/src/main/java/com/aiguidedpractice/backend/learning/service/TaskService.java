@@ -41,11 +41,11 @@ public class TaskService {
     }
 
     public record CreateTaskRequest(String subjectId, String title, String description,
-                                    List<QuestionInput> questions, Boolean published) {
+                                    List<QuestionInput> questions, Boolean published, List<String> classroomIds) {
     }
 
     public record UpdateTaskRequest(String subjectId, String title, String description,
-                                    List<QuestionInput> questions, Boolean published) {
+                                    List<QuestionInput> questions, Boolean published, List<String> classroomIds) {
     }
 
     public record ClassroomTaskSet(String id, String subjectId, String subjectName,
@@ -81,6 +81,14 @@ public class TaskService {
         return requireOwned(teacherId, taskId);
     }
 
+    public Map<String, List<String>> assignments(String teacherId) {
+        people.requireTeacher(teacherId);
+        var rooms = classrooms.findByTeacherId(teacherId).stream().map(Classroom::id).toList();
+        return taskUnlocks.findByClassroomIdIn(rooms).stream().collect(Collectors.groupingBy(
+                TaskUnlock::taskId, Collectors.mapping(TaskUnlock::classroomId, Collectors.toList())));
+    }
+
+    @Transactional
     public PracticeTask create(String teacherId, CreateTaskRequest request) {
         people.requireTeacher(teacherId);
         if (request == null) throw new TaskException(INVALID, "Task details are required");
@@ -90,10 +98,13 @@ public class TaskService {
         List<Question> questions = normalizeQuestions(request.questions());
         boolean published = Boolean.TRUE.equals(request.published());
         validatePublishable(published, questions);
-        return tasks.insert(new PracticeTask(UUID.randomUUID().toString(), subjectId, title,
+        PracticeTask task = tasks.insert(new PracticeTask(UUID.randomUUID().toString(), subjectId, title,
                 description, questions, published, teacherId, Instant.now()));
+        assign(task, request.classroomIds());
+        return task;
     }
 
+    @Transactional
     public PracticeTask update(String teacherId, String taskId, UpdateTaskRequest request) {
         PracticeTask existing = requireOwned(teacherId, taskId);
         if (request == null) throw new TaskException(INVALID, "Task details are required");
@@ -107,8 +118,38 @@ public class TaskService {
                 ? existing.questions() : normalizeQuestions(request.questions());
         boolean published = request.published() == null ? existing.published() : request.published();
         validatePublishable(published, questions);
-        return tasks.save(new PracticeTask(existing.id(), subjectId, title, description,
+        PracticeTask task = tasks.save(new PracticeTask(existing.id(), subjectId, title, description,
                 questions, published, existing.createdBy(), existing.createdAt()));
+        if (!published || !subjectId.equals(existing.subjectId())) taskUnlocks.deleteByTaskId(taskId);
+        assign(task, request.classroomIds());
+        return task;
+    }
+
+    // An omitted selection preserves existing unlocks on ordinary edits. Explicit
+    // selections only replace unlocks in classrooms owned by this author.
+    private void assign(PracticeTask task, List<String> selection) {
+        if (selection == null) return;
+        if (!task.published()) {
+            if (!selection.isEmpty()) throw new TaskException(INVALID, "Publish before assigning classrooms");
+            return;
+        }
+        Map<String, Classroom> owned = classrooms.findByTeacherId(task.createdBy()).stream()
+                .collect(Collectors.toMap(Classroom::id, Function.identity()));
+        Set<String> requested = new HashSet<>(selection);
+        for (String id : requested) {
+            Classroom room = owned.get(id);
+            if (room == null) throw new TaskException(FORBIDDEN, "Select your own classrooms");
+            if (!room.subjectIds().contains(task.subjectId()))
+                throw new TaskException(INVALID, "Classroom does not include this subject");
+        }
+        for (TaskUnlock unlock : taskUnlocks.findByTaskId(task.id())) {
+            if (owned.containsKey(unlock.classroomId()) && !requested.remove(unlock.classroomId()))
+                taskUnlocks.delete(unlock);
+        }
+        for (String room : requested) {
+            taskUnlocks.insert(new TaskUnlock(UUID.randomUUID().toString(), room, task.id(),
+                    task.createdBy(), Instant.now()));
+        }
     }
 
     @Transactional
@@ -127,6 +168,7 @@ public class TaskService {
         Map<String, Subject> subjectById = subjects.findAllById(classroom.subjectIds()).stream()
                 .collect(Collectors.toMap(Subject::id, Function.identity()));
         return available.stream()
+                .filter(task -> task.published() || teacherId.equals(task.createdBy()))
                 .map(task -> {
                     Subject subject = subjectById.get(task.subjectId());
                     TaskUnlock unlock = unlockByTaskId.get(task.id());
@@ -144,6 +186,7 @@ public class TaskService {
     public ClassroomTaskUnlock unlockForClassroom(String teacherId, String classroomId, String taskId) {
         Classroom classroom = requireOwnedClassroom(teacherId, classroomId);
         PracticeTask task = requireTask(taskId);
+        if (!task.published()) throw new TaskException(INVALID, "Publish this assignment before unlocking it");
         if (!classroom.subjectIds().contains(task.subjectId())) {
             throw new TaskException(INVALID, "Task subject is not assigned to this classroom");
         }

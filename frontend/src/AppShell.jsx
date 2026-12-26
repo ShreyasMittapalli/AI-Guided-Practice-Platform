@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { Icon } from './Icons'
 import { TeacherClassrooms, TeacherStudents } from './TeacherWorkspace'
+import { TeacherHome } from './TeacherHub'
+import Assignments from './Assignments'
+import TeacherAnalytics from './TeacherAnalytics'
+import './teacher.css'
 import StudentPractice from './StudentPractice'
 import StudentProgress from './StudentProgress'
 
@@ -24,6 +28,8 @@ const ROLE_CONFIG = {
     sections: [
       { key: 'overview', label: 'Overview', icon: 'home', title: 'Overview', summary: 'A quick view of your teaching workspace.' },
       { key: 'classrooms', label: 'Classrooms', icon: 'school', title: 'Classrooms', summary: 'Create classrooms, manage rosters, assign subjects and unlock task sets.' },
+      { key: 'assignments', label: 'Assignments', icon: 'book', title: 'Assignments' },
+      { key: 'analytics', label: 'Analytics', icon: 'chart', title: 'Analytics' },
       { key: 'students', label: 'Students', icon: 'student', title: 'Students', summary: 'Find students, review parent links and follow progress.' },
     ],
   },
@@ -45,7 +51,7 @@ function routeFor(roleKey, page) {
 }
 
 function pageFromHash(rawHash, roleKey, config) {
-  const parts = String(rawHash || '').replace(/^#\/?/, '').split('/').filter(Boolean)
+  const parts = String(rawHash || '').split('?')[0].replace(/^#\/?/, '').split('/').filter(Boolean)
   const [hashRole, hashPage] = parts
   const validPage = config.sections.some(section => section.key === hashPage)
   return hashRole === roleKey && validPage ? hashPage : 'overview'
@@ -136,12 +142,16 @@ function PlaceholderSection({ section, config, onBack }) {
 export default function AppShell({ user, onSignOut, signingOut }) {
   const config = ROLE_CONFIG[user.role] || ROLE_CONFIG.STUDENT
   const roleKey = config.roleKey
+  const [params, setParams] = useState(() => new URLSearchParams(window.location.hash.split('?')[1]))
   const [activePage, setActivePage] = useState(() => pageFromHash(window.location.hash, roleKey, config))
 
   useEffect(() => {
     function syncRoute() {
       const page = pageFromHash(window.location.hash, roleKey, config)
-      const targetHash = routeFor(roleKey, page)
+      const route = routeFor(roleKey, page)
+      const query = window.location.hash.startsWith(route + '?') ? window.location.hash.slice(route.length) : ''
+      const targetHash = route + query
+      setParams(new URLSearchParams(query))
       if (window.location.hash !== targetHash) {
         window.history.replaceState(null, '', targetHash)
       }
@@ -152,8 +162,9 @@ export default function AppShell({ user, onSignOut, signingOut }) {
     return () => window.removeEventListener('hashchange', syncRoute)
   }, [roleKey])
 
-  function navigate(page) {
-    window.location.hash = routeFor(roleKey, page)
+  function navigate(page, selection) {
+    const query = new URLSearchParams(selection).toString()
+    window.location.hash = routeFor(roleKey, page) + (query ? '?' + query : '')
   }
 
   const activeSection = config.sections.find(section => section.key === activePage) || config.sections[0]
@@ -202,7 +213,10 @@ export default function AppShell({ user, onSignOut, signingOut }) {
       </aside>
 
       <section className="shell-content" aria-live="polite">
-        {activePage === 'overview'
+        {user.role === 'TEACHER' && activePage === 'overview' ? <TeacherHome user={user} navigate={navigate}/>
+          : user.role === 'TEACHER' && activePage === 'assignments' ? <Assignments params={params} navigate={navigate}/>
+          : user.role === 'TEACHER' && activePage === 'analytics' ? <TeacherAnalytics params={params} navigate={navigate}/>
+          : activePage === 'overview'
           ? <Overview user={user} config={config} onNavigate={navigate}/>
           : activePage === 'classrooms' && user.role === 'TEACHER'
             ? <TeacherClassrooms onNavigate={navigate}/>

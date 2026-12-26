@@ -57,6 +57,7 @@ class AnalyticsTest {
     @Autowired ClassroomRepository classrooms;
     @Autowired EnrollmentRepository enrollments;
     @Autowired ParentLinkRepository links;
+    @Autowired com.aiguidedpractice.backend.learning.repo.PracticeTaskRepository tasks;
 
     @BeforeEach
     void reset() {
@@ -141,7 +142,17 @@ class AnalyticsTest {
         assertEquals(0, worker.drain(NOW.plusSeconds(30)));
         assertEquals(3, worker.drain(NOW.plusSeconds(61)));
         assertEquals(0, worker.drain(NOW.plusSeconds(130)));
-        var api = new AnalyticsController(ch, classrooms, enrollments, links, true);
+        var api = new AnalyticsController(ch, classrooms, enrollments, links, tasks, true);
+        var teacher = jwt("teacher", "TEACHER");
+        var dashboard = api.dashboard(teacher, "room1", null);
+        var student = dashboard.rows().stream().filter(row -> "student".equals(row.path("scope").asText()))
+                .findFirst().orElseThrow();
+        assertEquals("learner", student.path("studentId").asText());
+        assertEquals(50, student.path("accuracyPercent").asInt());
+        assertEquals("title", dashboard.tasks().get(0).title());
+        assertEquals(2, api.dashboard(teacher, "room1", "learner").rows().get(0).path("answers").asInt());
+        assertThrows(ResponseStatusException.class, () -> api.dashboard(teacher, "room1", "unknown"));
+        assertThrows(ResponseStatusException.class, () -> api.dashboard(jwt("other", "TEACHER"), "room1", null));
         var report = api.progress(jwt("learner", "STUDENT"), "learner");
         var totals = report.get(0);
         assertEquals("overall", totals.get("scope").asText());

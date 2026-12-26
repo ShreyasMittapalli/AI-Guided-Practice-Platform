@@ -27,7 +27,7 @@ The current learning loop is:
 7. When the student finishes the set, the frontend submits all answers to the **attempts** endpoint. The backend re-evaluates every answer, computes the score, and stores an immutable attempt snapshot.
 8. The student sees the saved attempt, best score, per-set attempt history, and a global **Progress** record.
 
-There is **no task-authoring UI yet**; teacher task CRUD exists as backend APIs. The teacher UI currently covers classrooms, subjects, task-set unlocking, rosters, and the student directory.
+Phase 9 includes a [teacher workspace](TEACHER.md) with assignment authoring, classroom publishing and classroom and student analytics.
 
 ---
 
@@ -360,7 +360,7 @@ public record Question(
 - `questions` is embedded in the task document.
 - **Important MongoDB detail:** seeded question documents store the question identifier as `_id` (e.g. `"_id": "q-fd-1"`), not `id`. Spring Data maps that to the Java `Question.id` component, and JSON responses expose it as `id`. Seed scripts must use `_id` for embedded questions. All 48 seeded questions in the dev DB were migrated to `_id`; there are currently no seeded questions using `id`.
 - `createdBy` is the teacher ID for teacher-created tasks, or `null` for question-bank tasks loaded by `seed-net-questions.ps1`.
-- `published` is validated by task CRUD (a published task must have at least one question) and displayed in the teacher UI. **Current student access logic does not filter on `published`** — see §11.
+- Only published assignments can be unlocked or opened by students.
 - Question IDs are generated as UUIDs when omitted on create/update; supplied IDs must be unique within the task.
 
 #### `taskUnlocks`
@@ -455,7 +455,7 @@ Consequences:
 - A student enrolled in multiple classrooms sees the union of unlocked tasks across them.
 - Locking a task, removing the subject from the classroom, unenrolling the student, or deleting the classroom immediately removes access.
 - Attempt history is **not** deleted when access is removed. `GET /api/v1/student/attempts` still returns it.
-- `published` is not part of the access filter (see §11).
+- Student access requires a published assignment.
 
 ---
 
@@ -582,8 +582,8 @@ AUTH_COOKIE_SECURE=false
 - `create(teacherId, request)` — validates subject exists, title required, description optional, normalizes questions, validates publishability, inserts with `createdBy = teacherId`.
 - `update(teacherId, taskId, request)` — owned task only; omitted fields preserved; `null` means preserve; validates publishability after merge.
 - `delete(teacherId, taskId)` — owned task only; deletes all `taskUnlocks` for the task, then the task. `@Transactional`. Attempts are not deleted.
-- `listClassroomTaskSets(teacherId, classroomId)` — owned classroom only; returns **all** tasks whose `subjectId` is in `classroom.subjectIds`, including drafts and tasks created by other teachers / question bank; includes `unlocked` and `unlockedAt`; sorted by subject name, title, id.
-- `unlockForClassroom(teacherId, classroomId, taskId)` — owned classroom; task must exist; task subject must be assigned to the classroom; idempotent; handles duplicate-key race by returning the existing unlock.
+- `listClassroomTaskSets` returns published sets and the classroom owner’s drafts in assigned subjects.
+- `unlockForClassroom(teacherId, classroomId, taskId)` — owned classroom; task must exist and be published; task subject must be assigned to the classroom; idempotent; handles duplicate-key race by returning the existing unlock.
 - `lockForClassroom(teacherId, classroomId, taskId)` — owned classroom; task must exist; deletes unlock; `404` if not unlocked.
 
 Question normalization rules (`normalizeQuestions`):
@@ -782,6 +782,8 @@ Unless noted, send `Authorization: Bearer <accessToken>` and `Content-Type: appl
 
 ### 6.5 Teacher tasks
 
+See [assignment selection and dashboard APIs](TEACHER.md) for Phase 9 changes.
+
 | Method | Path | Auth | Body | Success |
 |---|---|---|---|---|
 | `GET` | `/api/v1/tasks` | Teacher | `subjectId?` query | `200 PracticeTask[]` (owned only) |
@@ -882,7 +884,7 @@ Unless noted, send `Authorization: Bearer <accessToken>` and `Content-Type: appl
 
 Behavior:
 
-- The list includes **all** tasks whose subject is assigned to the classroom, including drafts and tasks created by other teachers / question bank (`createdBy: null`).
+- Teachers see published sets for the assigned subjects, plus their own drafts. Drafts cannot be unlocked.
 - `PUT` is idempotent. The task's subject must be assigned to the classroom, otherwise `400 "Task subject is not assigned to this classroom"`.
 - `DELETE` returns `404` if the set was not unlocked.
 - Another teacher gets `403`.
@@ -1146,7 +1148,7 @@ Phase 8 records graded answers, answer checks, tutor replies and model usage in 
 Hash routes:
 
 - Student: `#/student/overview`, `#/student/practice`, `#/student/progress`
-- Teacher: `#/teacher/overview`, `#/teacher/classrooms`, `#/teacher/students`
+- Teacher: `#/teacher/overview`, `#/teacher/classrooms`, `#/teacher/assignments`, `#/teacher/analytics`, `#/teacher/students`
 - Parent: `#/parent/overview`, `#/parent/children`, `#/parent/progress` (placeholders)
 
 Behavior:
@@ -1159,7 +1161,9 @@ Behavior:
 - Student `practice` renders `StudentPractice`; student `progress` renders `StudentProgress`.
 - Parent sections and any unimplemented section render `PlaceholderSection`.
 
-### 7.5 Teacher workspace (`TeacherWorkspace.jsx`)
+### 7.5 Teacher workspace
+
+[TeacherHub, Assignments and TeacherAnalytics](TEACHER.md) provide the overview, assignment editor and analytics pages. TeacherWorkspace handles the classroom and student directory.
 
 #### `TeacherClassrooms`
 
@@ -1611,10 +1615,8 @@ Test infrastructure:
 
 ### 10.3 Known test gaps / suggested next tests
 
-- No test asserting that a draft task cannot be accessed by a student (current code would allow it if unlocked).
 - No test for changing a task's subject and checking stale unlocks.
 - No test for concurrent attempt submissions / attempt-number uniqueness.
-- No test for teacher UI task authoring (no UI exists).
 - No test for parent workspace (placeholders only).
 - No test for task deletion leaving attempts readable via global history (behavior is implemented but not explicitly asserted in `LearningHttpTests`).
 
@@ -1624,12 +1626,8 @@ Test infrastructure:
 
 ### 11.1 Important current behaviors / gotchas
 
-1. **Draft tasks can be unlocked and accessed by students.**
-   - `TaskService.listClassroomTaskSets` includes unpublished tasks.
-   - `TaskService.unlockForClassroom` does not reject unpublished tasks.
-   - `StudentPracticeService.accessibleTasks` does not filter on `task.published()`.
-   - The teacher UI labels them "Draft" but still offers Unlock.
-   - If drafts must be hidden from students, add a `published` check in `accessibleTasks` and decide whether unlocking a draft should be rejected or simply remain hidden until published.
+1. **Draft access**
+   - Drafts are private to the author. Students can only access published, unlocked tasks.
 
 2. **Question-bank tasks are read-only through the teacher task API.**
    - `seed-net-questions.ps1` creates tasks with `createdBy: null`.
@@ -1637,14 +1635,11 @@ Test infrastructure:
    - These tasks still appear in classroom task-set libraries and can be unlocked.
    - There is no admin/question-bank management API yet.
 
-3. **Changing a task's subject does not prune existing unlocks.**
-   - `TaskService.update` can change `subjectId` without touching `taskUnlocks`.
-   - Student access still checks `classroom.subjectIds.contains(task.subjectId)`, so stale unlocks are inert while the subject is absent.
-   - If the subject is later re-added to the classroom, a stale unlock could become active again.
-   - Consider pruning unlocks when a task's subject changes, or treating unlocks as invalid unless the subject matches at read time (the latter is already done for student access).
+3. **Subject changes**
+   - Changing subject clears all old unlocks before applying the new classroom selection.
 
-4. **`published` is not part of student access.**
-   - See item 1. `published` currently affects task validation and teacher UI badges only.
+4. **Publishing**
+   - A published set can appear in other teachers’ subject libraries. Each teacher controls access in their own rooms.
 
 5. **Attempt numbering is count-based.**
    - `attemptNumber = countByStudentIdAndTaskId + 1`.
@@ -1661,9 +1656,8 @@ Test infrastructure:
    - `GET /api/v1/student/tasks/{id}/attempts` returns `404` once the task is locked/deleted; `GET /api/v1/student/attempts` still returns the history.
    - `StudentProgress` copy says "on your unlocked sets", but the backend returns all attempts including locked/deleted sets. Consider updating the copy.
 
-8. **No task-authoring UI.**
-   - Teacher task CRUD exists only as REST endpoints.
-   - Teachers currently manage subjects and unlock/lock seeded or API-created task sets.
+8. **Assignment editor**
+   - The teacher editor supports both question types. Drafts may be empty but each saved question must be complete.
 
 9. **No parent workspace features.**
    - Parent login works, but `#/parent/children` and `#/parent/progress` are placeholders.
@@ -1699,8 +1693,8 @@ Test infrastructure:
 
 ### 11.2 Suggested next steps
 
-1. Decide and enforce draft visibility semantics (hide unpublished tasks from students; optionally block unlocking drafts).
-2. Add a teacher task-authoring UI (create/edit/publish/delete tasks, question editor) or a question-bank admin UI.
+1. Add assignment versioning for changes during active practice.
+2. Consider a dedicated question-bank administration UI.
 3. Add task-subject-change unlock cleanup.
 4. Add a unique index/atomic counter for attempt numbers if concurrent submissions are expected.
 5. Add parent workspace APIs/UI (linked children, classroom/attempt summaries).

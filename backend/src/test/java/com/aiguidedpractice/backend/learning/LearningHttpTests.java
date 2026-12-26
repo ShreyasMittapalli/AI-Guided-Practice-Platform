@@ -378,6 +378,42 @@ class LearningHttpTests {
     }
 
     @Test
+    void publishingAndClassroomSelectionAreAtomicAndDraftsStayPrivate() throws Exception {
+        String teacher = teacherBearer();
+        String other = otherTeacherBearer();
+        String student = studentBearer("learning.student1");
+        String room = idFrom(mvc.perform(post("/api/v1/classrooms").header("Authorization", teacher)
+                .contentType(APPLICATION_JSON).content("{\"name\":\"Grade 7\",\"subjectIds\":[\"subject-math\"]}"))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/api/v1/classrooms/{id}/enrollments", room).header("Authorization", teacher)
+                .contentType(APPLICATION_JSON).content("{\"studentId\":\"" + STUDENT_ID + "\"}"))
+                .andExpect(status().isCreated());
+        String draft = createTask(teacher, "subject-math", "Draft", false, exampleQuestions());
+        mvc.perform(put("/api/v1/classrooms/{id}/task-sets/{task}/unlock", room, draft)
+                .header("Authorization", teacher)).andExpect(status().isBadRequest());
+        var body = objectMapper.writeValueAsString(Map.of("published", true, "classroomIds", List.of(room)));
+        String foreign = createTask(other, "subject-math", "Other draft", false, exampleQuestions());
+        mvc.perform(patch("/api/v1/tasks/{id}", foreign).header("Authorization", other)
+                .contentType(APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        assertThat(tasks.findById(foreign).orElseThrow().published()).isFalse();
+        mvc.perform(get("/api/v1/classrooms/{id}/task-sets", room).header("Authorization", teacher))
+                .andExpect(jsonPath("$", hasSize(1)));
+        mvc.perform(patch("/api/v1/tasks/{id}", draft).header("Authorization", teacher)
+                .contentType(APPLICATION_JSON).content(body)).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/tasks/assignments").header("Authorization", teacher))
+                .andExpect(jsonPath("$['" + draft + "'][0]").value(room));
+        mvc.perform(get("/api/v1/student/tasks/{id}", draft).header("Authorization", student))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/v1/tasks/{id}", draft).header("Authorization", teacher)
+                .contentType(APPLICATION_JSON).content("{\"published\":false}")).andExpect(status().isOk());
+        assertThat(taskUnlocks.findByTaskId(draft)).isEmpty();
+        mvc.perform(get("/api/v1/student/tasks/{id}", draft).header("Authorization", student))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/classrooms/{id}/dashboard", room).header("Authorization", student))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void teachersUnlockTaskSetsGraduallyForTheirClassrooms() throws Exception {
         String teacherBearer = teacherBearer();
         String otherTeacherBearer = otherTeacherBearer();

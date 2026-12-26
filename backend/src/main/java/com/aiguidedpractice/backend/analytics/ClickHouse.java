@@ -54,14 +54,22 @@ public class ClickHouse {
     }
 
     JsonNode report(String student, List<String> classrooms) throws IOException, InterruptedException {
+        return report(student, classrooms, false);
+    }
+
+    JsonNode report(String student, List<String> classrooms, boolean includeRoster)
+            throws IOException, InterruptedException {
         if (student == null && classrooms.isEmpty()) throw new IllegalArgumentException("Missing report scope");
         String filter = student == null ? "1" : "student_id = " + literal(student);
         if (!classrooms.isEmpty()) {
             String ids = classrooms.stream().map(ClickHouse::literal).collect(Collectors.joining(","));
             filter += " AND hasAny(classroom_ids, [" + ids + "])";
         }
+        // One grouped query for a classroom, regardless of roster size.
+        String roster = includeRoster ? "grouping(student_id) = 0, 'student'," : "";
+        String studentColumn = includeRoster ? "student_id AS studentId," : "";
         var sql = """
-                SELECT multiIf(grouping(subject_id) = 1, 'overall', grouping(task_id) = 1, 'subject', 'question') AS scope,
+                SELECT multiIf(%s grouping(subject_id) = 1, 'overall', grouping(task_id) = 1, 'subject', 'question') AS scope, %s
                        subject_id AS subjectId, task_id AS taskId, question_id AS questionId,
                        uniqExact(student_id) AS activeStudents,
                        uniqExactIf(source_id, event_type = 'ANSWER') AS attempts,
@@ -77,10 +85,10 @@ public class ClickHouse {
                        round(sum(latency_ms) / nullIf(tutorReplies, 0), 1) AS averageReplyMs
                 FROM practice.learning_events FINAL
                 WHERE %s
-                GROUP BY GROUPING SETS ((), (subject_id), (subject_id, task_id, question_id))
+                GROUP BY GROUPING SETS ((), (subject_id), (subject_id, task_id, question_id)%s)
                 ORDER BY scope, subjectId, taskId, questionId
                 FORMAT JSON
-                """.formatted(filter);
+                """.formatted(roster, studentColumn, filter, includeRoster ? ", (student_id)" : "");
         return mapper.readTree(execute(sql)).required("data");
     }
 }

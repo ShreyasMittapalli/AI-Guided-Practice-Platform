@@ -23,6 +23,11 @@ public class TaskController {
         return tasks.list(jwt.getSubject(), subjectId);
     }
 
+    @GetMapping("/assignments")
+    public java.util.Map<String, List<String>> assignments(@AuthenticationPrincipal Jwt jwt) {
+        return tasks.assignments(jwt.getSubject());
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PracticeTask create(@AuthenticationPrincipal Jwt jwt,

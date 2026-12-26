@@ -12,5 +12,6 @@ public interface TaskUnlockRepository extends MongoRepository<TaskUnlock, String
     Optional<TaskUnlock> findByClassroomIdAndTaskId(String classroomId, String taskId);
     long deleteByClassroomId(String classroomId);
     long deleteByClassroomIdAndTaskId(String classroomId, String taskId);
+    List<TaskUnlock> findByTaskId(String taskId);
     long deleteByTaskId(String taskId);
 }

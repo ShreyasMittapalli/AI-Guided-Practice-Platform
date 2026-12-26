@@ -336,7 +336,7 @@ public class StudentPracticeService {
                 .filter(unlock -> {
                     Classroom classroom = classroomById.get(unlock.classroomId());
                     PracticeTask task = taskById.get(unlock.taskId());
-                    return classroom != null && task != null
+                    return classroom != null && task != null && task.published()
                             && classroom.subjectIds().contains(task.subjectId());
                 })
                 .map(TaskUnlock::taskId)
