@@ -1,5 +1,6 @@
 package com.aiguidedpractice.backend.learning.service;
 
+import com.aiguidedpractice.backend.analytics.LearningOutbox;
 import java.util.function.Consumer;
 import com.aiguidedpractice.backend.tutor.service.TutorService;
 import com.aiguidedpractice.backend.tutor.domain.TutorSession;
@@ -51,6 +52,7 @@ public class StudentPracticeService {
     private final PeopleService people;
     private final PracticeJournal journal;
     private final TutorService tutor;
+    private final LearningOutbox outbox;
 
     public record StudentTaskSummary(String id, String subjectId, String subjectName,
                                      String title, String description, int questionCount,
@@ -92,7 +94,9 @@ public class StudentPracticeService {
     public StudentPracticeService(EnrollmentRepository enrollments, ClassroomRepository classrooms,
                                   PracticeTaskRepository tasks, SubjectRepository subjects,
                                   TaskUnlockRepository taskUnlocks, TaskAttemptRepository attempts,
-                                  PeopleService people, PracticeJournal journal, TutorService tutor) {
+                                  PeopleService people, PracticeJournal journal, TutorService tutor,
+                                  LearningOutbox outbox) {
+        this.outbox = outbox;
         this.tutor = tutor;
         this.journal = journal;
         this.enrollments = enrollments;
@@ -281,6 +285,7 @@ public class StudentPracticeService {
                 subjectName(task.subjectId()), evaluated, correctCount, total, percent,
                 Instant.now()));
         tutor.closeAttempt(studentId, task.id(), attemptNumber);
+        outbox.attempt(saved);
         return attemptDetail(saved);
     }
 

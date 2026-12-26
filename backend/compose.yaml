@@ -8,6 +8,27 @@ services:
     volumes:
       - mongodb_data:/data/db
 
+  clickhouse:
+    profiles: ["analytics"]
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_DB: practice
+      CLICKHOUSE_USER: practice
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    entrypoint: ["/bin/bash", "-ec", "test -n \"$CLICKHOUSE_PASSWORD\" || { echo 'Set CLICKHOUSE_PASSWORD in backend/.env'; exit 1; }; exec /entrypoint.sh"]
+    ports:
+      - "127.0.0.1:18123:8123"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user practice --password \"$CLICKHOUSE_PASSWORD\" --query 'SELECT count() FROM practice.learning_events' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+      start_period: 15s
+
   tutor:
     profiles: ["tutor"]
     build: ../tutor-service
@@ -27,4 +48,5 @@ services:
       retries: 3
 
 volumes:
+  clickhouse_data:
   mongodb_data:

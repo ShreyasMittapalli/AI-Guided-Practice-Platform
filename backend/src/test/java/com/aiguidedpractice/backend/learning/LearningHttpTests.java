@@ -916,6 +916,18 @@ class LearningHttpTests {
                 .andExpect(jsonPath("$.answers[1].answer").value("4"))
                 .andExpect(jsonPath("$.answers[1].correct").value(true));
 
+        assertThat(mongo.getCollection("outboxEvents").countDocuments(new org.bson.Document(
+                "payload.taskId", taskId).append("payload.eventType", "ANSWER")
+                .append("payload.classroomIds", classroomId).append("sentAt", null))).isEqualTo(2);
+        mvc.perform(get("/api/v1/students/{id}/progress", STUDENT_ID).header("Authorization", studentBearer))
+                .andExpect(status().isServiceUnavailable());
+        mvc.perform(get("/api/v1/students/{id}/progress", STUDENT_ID).header("Authorization", otherStudentBearer))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/classrooms/{id}/insights", classroomId).header("Authorization", studentBearer))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/classrooms/{id}/insights", classroomId).header("Authorization", teacherBearer))
+                .andExpect(status().isServiceUnavailable());
+
         String oneCorrect = "{\"answers\":[{\"questionId\":\"q-1\",\"answer\":\"3\"},"
                 + "{\"questionId\":\"q-2\",\"answer\":\"4\"}]}";
         mvc.perform(post("/api/v1/student/tasks/{id}/attempts", taskId)

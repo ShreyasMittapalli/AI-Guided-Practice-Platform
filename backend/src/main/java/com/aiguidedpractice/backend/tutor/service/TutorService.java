@@ -1,5 +1,6 @@
 package com.aiguidedpractice.backend.tutor.service;
 
+import com.aiguidedpractice.backend.analytics.LearningOutbox;
 import java.util.function.Consumer;
 import com.aiguidedpractice.backend.learning.domain.Question;
 import com.aiguidedpractice.backend.learning.service.PracticeJournal;
@@ -25,6 +26,7 @@ import static com.aiguidedpractice.backend.tutor.domain.TutorSession.Status.*;
 
 @Service
 public class TutorService {
+    private final LearningOutbox outbox;
     private final PracticeJournal journal;
     private final TutorSessionRepository sessions;
     private final TutorClient client;
@@ -38,10 +40,12 @@ public class TutorService {
 
     public TutorService(PracticeJournal journal, TutorSessionRepository sessions, TutorClient client,
                         MongoTransactionManager manager, DailyBudget budgets, LocalTutorClient local, TutorRequests requests,
+                        LearningOutbox outbox,
                         @Value("${TUTOR_MAX_TURNS:15}") int maxTurns,
                         @Value("${TUTOR_HISTORY_LIMIT:10}") int historyLimit) {
         if (maxTurns < 0 || historyLimit < 1 || historyLimit > 10)
             throw new IllegalArgumentException("Invalid tutor turn or history limit");
+        this.outbox = outbox;
         this.budgets = budgets;
         this.requests = requests;
         this.local = local;
@@ -223,10 +227,12 @@ public class TutorService {
                 throw new TaskException(INVALID, "This conversation has ended");
             sessions.save(session.transition(solved ? SOLVED : ACTIVE, now));
         }
-        return journal.insert(new Turn(pending.id(), student, task, attempt, question, pending.sequence(),
+        var saved = journal.insert(new Turn(pending.id(), student, task, attempt, question, pending.sequence(),
                 pending.requestId(), pending.kind(), pending.studentText(), pending.tutorText(),
                 pending.correct(), now, session == null ? null : session.id(), pending.usedSolver(),
                 pending.model(), pending.inputTokens(), pending.outputTokens(), pending.latencyMs(),
                 pending.budgetDay(), pending.reservedTokens()));
+        outbox.turn(saved);
+        return saved;
     }
 }

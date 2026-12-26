@@ -494,7 +494,7 @@ Consequences:
   - `POST /api/v1/auth/logout`
   - `GET /api/v1/auth/google/config`
 - Authenticated (any role): `POST /api/v1/auth/password`, `GET /api/v1/me`, `GET /api/v1/subjects` (falls through to `anyRequest().authenticated()`).
-- `TEACHER` only: `/api/v1/classrooms/**`, `/api/v1/students/**`, `/api/v1/tasks/**`.
+- Teachers manage classrooms, students and tasks. GET `/api/v1/students/{id}/progress` also permits the student and linked parents.
 - `STUDENT` only: `/api/v1/student/**`.
 - JWT authorities converter reads the `role` claim and prefixes `ROLE_`.
 - Unauthenticated requests get `401` problem JSON; authenticated wrong-role requests get `403` problem JSON.
@@ -1070,6 +1070,10 @@ History behavior:
 - Attempts are returned newest first.
 - Task list stats (`attemptCount`, `bestPercent`, `lastPercent`, `lastAttemptAt`) are computed from all attempts for that student and task; if a task is re-unlocked, previous stats reappear.
 
+### Analytics and delivery
+
+Phase 8 records graded answers, answer checks, tutor replies and model usage in the same MongoDB transaction as the source write. A scheduled worker publishes batches to ClickHouse. The student progress and classroom insights APIs query deduplicated events. See [analytics setup, API and tests](ANALYTICS.md).
+
 ### 6.8 Permission matrix
 
 | Endpoint group | Unauthenticated | Student | Teacher | Parent |
@@ -1084,7 +1088,8 @@ History behavior:
 | `GET /api/v1/me` | `401` | `200` | `200` | `200` |
 | `GET /api/v1/subjects` | `401` | `200` | `200` | `200` |
 | `/api/v1/classrooms/**` | `401` | `403` | `200`/owner-scoped | `403` |
-| `/api/v1/students/**` | `401` | `403` | `200` | `403` |
+| `GET /api/v1/students/{id}/progress` | `401` | Self | Shared classrooms | Linked child |
+| Other `/api/v1/students/**` | `401` | `403` | `200` | `403` |
 | `/api/v1/tasks/**` | `401` | `403` | `200`/owner-scoped | `403` |
 | `/api/v1/student/**` | `401` | `200` | `403` | `403` |
 
@@ -1510,6 +1515,8 @@ Optional:
 .\scripts\seed-auth.ps1
 ```
 
+For ClickHouse reports, follow [analytics setup](ANALYTICS.md) before starting Spring.
+
 ### 9.5 Run backend
 
 From `backend/`:
@@ -1660,7 +1667,7 @@ Test infrastructure:
 
 9. **No parent workspace features.**
    - Parent login works, but `#/parent/children` and `#/parent/progress` are placeholders.
-   - There are no parent-facing APIs yet.
+   - Linked parents can query student progress. The workspace UI still needs to consume the API.
 
 10. **No phone OTP.**
     - Phone/password login is implemented; OTP sign-in is not connected.

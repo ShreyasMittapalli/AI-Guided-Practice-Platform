@@ -1,5 +1,6 @@
 package com.aiguidedpractice.backend.tutor.service;
 
+import com.aiguidedpractice.backend.analytics.LearningOutbox;
 import com.aiguidedpractice.backend.learning.domain.Question;
 import com.aiguidedpractice.backend.learning.service.PracticeJournal;
 import com.aiguidedpractice.backend.learning.service.TaskException;
@@ -43,6 +44,7 @@ class DailyBudgetTest {
     @Autowired PracticeJournal journal;
     @Autowired TutorSessionRepository sessions;
     @Autowired MongoTransactionManager manager;
+    @Autowired LearningOutbox outbox;
     @Autowired DailyBudget budgets;
     @Autowired TutorRequests requests;
 
@@ -90,7 +92,7 @@ class DailyBudgetTest {
     }
 
     private TutorService service(TutorClient client, DailyBudget budget) {
-        return new TutorService(journal, sessions, client, manager, budget, new LocalTutorClient(), requests, 15, 10);
+        return new TutorService(journal, sessions, client, manager, budget, new LocalTutorClient(), requests, outbox, 15, 10);
     }
 
     @Test
@@ -111,6 +113,8 @@ class DailyBudgetTest {
         assertEquals(900, replay.reservedTokens());
         assertNotNull(replay.latencyMs());
         assertEquals("fake", replay.model());
+        assertEquals(1, mongo.getCollection("outboxEvents").countDocuments(
+                new org.bson.Document("payload.sourceId", first.id()).append("payload.inputTokens", 820)));
         var local = service.append("paid", "other", 1, QUESTION, "r2", "3", false);
         assertEquals("local", local.model());
         assertEquals(0, local.inputTokens());
